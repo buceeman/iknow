@@ -40,6 +40,7 @@ import { computeSubjectReadiness } from '../lib/scheduler';
 import { buildExplanationPdfPrompt, copyTextToClipboard } from '../lib/promptGenerator';
 import { SubjectEditModal } from './SubjectEditModal';
 import { LessonHistoryModal } from './LessonHistoryModal';
+import { LessonEditModal } from './LessonEditModal';
 
 interface CurriculumMatrixProps {
   state: AppState;
@@ -49,6 +50,7 @@ interface CurriculumMatrixProps {
   onAddSubject: (subject: Subject) => void;
   onUpdateSubject: (subject: Subject) => void;
   onRequestDeleteSubject: (subject: Subject) => void;
+  onUpdateLesson: (updated: Lesson, syncMaterialWeights: boolean) => void;
   onDeleteLesson: (lessonId: string) => void;
   onUpdateMaterial: (material: MaterialAsset) => void;
   onStartLessonFocus: (lessonId: string) => void;
@@ -83,6 +85,7 @@ export function CurriculumMatrix({
   onAddSubject,
   onUpdateSubject,
   onRequestDeleteSubject,
+  onUpdateLesson,
   onDeleteLesson,
   onUpdateMaterial,
   onStartLessonFocus,
@@ -90,6 +93,7 @@ export function CurriculumMatrix({
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('ALL');
   const [editingMaterial, setEditingMaterial] = useState<MaterialAsset | null>(null);
   const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
+  const [editingLesson, setEditingLesson] = useState<Lesson | null>(null);
   const [historyLesson, setHistoryLesson] = useState<Lesson | null>(null);
   const [showNewSubject, setShowNewSubject] = useState(false);
   const [newSubName, setNewSubName] = useState('');
@@ -417,6 +421,14 @@ export function CurriculumMatrix({
                             Tanulás
                           </button>
                           <button
+                            onClick={() => setEditingLesson(lesson)}
+                            className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
+                            title="Lecke szerkesztése"
+                            aria-label={`${lesson.title} szerkesztése`}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
                             onClick={() => setHistoryLesson(lesson)}
                             className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
                             title="Előzménynapló és Feynman-jegyzet"
@@ -483,6 +495,19 @@ export function CurriculumMatrix({
           onSave={(updated) => {
             onUpdateSubject(updated);
             setEditingSubject(null);
+          }}
+        />
+      )}
+
+      {/* Edit Lesson Modal */}
+      {editingLesson && (
+        <LessonEditModal
+          lesson={editingLesson}
+          subjects={state.subjects}
+          onClose={() => setEditingLesson(null)}
+          onSave={(updated, syncMaterialWeights) => {
+            onUpdateLesson(updated, syncMaterialWeights);
+            setEditingLesson(null);
           }}
         />
       )}

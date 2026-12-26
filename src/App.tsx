@@ -25,6 +25,7 @@ import type {
   SyncStatus,
 } from './types/models';
 import { createSeedState } from './data/seed';
+import { getRecommendedMaterialTypes } from './lib/constants';
 import { generateId, isPastSleepCutoff, toISODate } from './lib/dateUtils';
 import { applyLessonRating, applySessionCompletion, runDynamicReplan } from './lib/scheduler';
 import {
@@ -392,6 +393,28 @@ export function App() {
     );
   };
 
+  const handleUpdateLesson = (updated: Lesson, syncMaterialWeights: boolean) => {
+    const recommended = syncMaterialWeights
+      ? getRecommendedMaterialTypes(updated.weight)
+      : null;
+
+    updateState((prev) => ({
+      ...prev,
+      updatedAt: new Date().toISOString(),
+      lessons: prev.lessons.map((l) => (l.id === updated.id ? updated : l)),
+      materials: recommended
+        ? prev.materials.map((m) => {
+            if (m.lessonId !== updated.id || m.status === 'READY') return m;
+            return {
+              ...m,
+              status: recommended.includes(m.type) ? 'MISSING' : 'SKIPPED_BY_WEIGHT',
+            };
+          })
+        : prev.materials,
+    }));
+    showToast(`„${updated.title}” frissítve.`);
+  };
+
   const handleDeleteLesson = (lessonId: string) => {
     const removedLesson = state.lessons.find((l) => l.id === lessonId);
     if (!removedLesson) return;
@@ -640,6 +663,7 @@ export function App() {
               onAddSubject={handleAddSubject}
               onUpdateSubject={handleUpdateSubject}
               onRequestDeleteSubject={(sub) => setSubjectPendingDelete(sub)}
+              onUpdateLesson={handleUpdateLesson}
               onDeleteLesson={handleDeleteLesson}
               onUpdateMaterial={handleUpdateMaterial}
               onStartLessonFocus={handleStartLessonFocus}
