@@ -14,11 +14,12 @@ import type { AppState, GistCredentials, Subject } from '../types/models';
 import { DAY_LABELS, DAY_ORDER } from '../lib/constants';
 import { testGistConnection } from '../lib/gistSync';
 import { exportStateAsJsonFile, isValidAppState } from '../lib/storage';
-import { toISODate } from '../lib/dateUtils';
 
 interface ScheduleSettingsProps {
   state: AppState;
+  todayIso: string;
   credentials: GistCredentials;
+  lastSyncedAt: string | null;
   onUpdateState: (updater: (prev: AppState) => AppState) => void;
   onSaveCredentials: (creds: GistCredentials) => void;
   onPushGist: () => Promise<void>;
@@ -30,7 +31,9 @@ interface ScheduleSettingsProps {
 
 export function ScheduleSettings({
   state,
+  todayIso,
   credentials,
+  lastSyncedAt,
   onUpdateState,
   onSaveCredentials,
   onPushGist,
@@ -44,7 +47,7 @@ export function ScheduleSettings({
   const [testMsg, setTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busySync, setBusySync] = useState(false);
 
-  const [overrideDate, setOverrideDate] = useState(toISODate(new Date()));
+  const [overrideDate, setOverrideDate] = useState(todayIso);
   const [overrideMax, setOverrideMax] = useState(0);
   const [overrideNote, setOverrideNote] = useState('');
 
@@ -395,6 +398,20 @@ export function ScheduleSettings({
             <Shield className="h-3.5 w-3.5" /> Token kizárólag localStorage-ban tárolva
           </span>
         </div>
+
+        {lastSyncedAt && (
+          <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
+            Utoljára szinkronizálva:{' '}
+            <span className="font-mono">
+              {new Date(lastSyncedAt).toLocaleTimeString('hu-HU', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              })}
+            </span>{' '}
+            • Automatikus háttérszinkron aktív (6 mp késleltetés)
+          </p>
+        )}
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div>

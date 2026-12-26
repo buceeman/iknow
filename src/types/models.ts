@@ -38,6 +38,13 @@ export interface Subject {
   priority: number; // 1–5
 }
 
+export interface ReviewHistoryEntry {
+  date: string; // YYYY-MM-DD
+  recallScore: number | null;
+  feynmanRating: FeynmanRating | null;
+  source: 'FOCUS' | 'EXAM_SIM';
+}
+
 export interface Lesson {
   id: string;
   subjectId: string;
@@ -48,6 +55,8 @@ export interface Lesson {
   status: LessonStatus;
   repetitionStage: number; // 0 = new, 1 = +1d, 2 = +3d, 3 = +7d
   nextReviewDate: string | null; // YYYY-MM-DD | null
+  feynmanNotes?: string;
+  reviewHistory?: ReviewHistoryEntry[];
 }
 
 export interface MaterialAsset {

@@ -1,0 +1,19 @@
+{
+  "name": "OxIPO — Vizsgafelkészítő és Tanulásgyorsító Rendszer",
+  "short_name": "OxIPO",
+  "description": "Egyetemi tanulásirányító rendszer Pareto-súlyozással, PQRST + Cornell Pomodoro fókuszmóddal és elosztott ismétléssel.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F8F7F4",
+  "theme_color": "#0F766E",
+  "lang": "hu",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

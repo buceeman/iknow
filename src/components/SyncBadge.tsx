@@ -11,6 +11,7 @@ import type { SyncStatus } from '../types/models';
 interface SyncBadgeProps {
   status: SyncStatus;
   hasCredentials: boolean;
+  lastSyncedAt?: string | null;
   onSyncNow: () => void;
   onOpenConflict: () => void;
   onOpenSettings: () => void;
@@ -19,6 +20,7 @@ interface SyncBadgeProps {
 export function SyncBadge({
   status,
   hasCredentials,
+  lastSyncedAt,
   onSyncNow,
   onOpenConflict,
   onOpenSettings,
@@ -68,6 +70,11 @@ export function SyncBadge({
       <button
         id="btn-sync-status"
         onClick={onOpenSettings}
+        title={
+          lastSyncedAt
+            ? `Utoljára szinkronizálva: ${new Date(lastSyncedAt).toLocaleTimeString('hu-HU', { hour: '2-digit', minute: '2-digit' })}`
+            : 'Kattints a szinkronizálási beállításokhoz'
+        }
         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition hover:border-stone-300 cursor-pointer ${tone}`}
       >
         {icon}

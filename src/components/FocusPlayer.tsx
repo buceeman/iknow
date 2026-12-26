@@ -34,11 +34,13 @@ import {
 interface FocusPlayerProps {
   state: AppState;
   activeSession: StudySession | null;
+  todayIso: string;
   onExit: () => void;
   onCompleteWithGate: (
     sessionId: string,
     payload: { recallScore: number | null; feynmanRating: FeynmanRating | null },
   ) => void;
+  onSaveFeynmanNotes: (lessonId: string, notes: string) => void;
   onSelectSession: (session: StudySession) => void;
 }
 
@@ -52,7 +54,7 @@ const MATERIAL_ICONS: Record<MaterialType, typeof FileText> = {
   AUDIO_OVERVIEW: Headphones,
 };
 
-interface PqrstPhase {
+interface StudyPhase {
   index: number;
   shortLabel: string;
   title: string;
@@ -61,7 +63,7 @@ interface PqrstPhase {
   accent: string;
 }
 
-const PQRST_PHASES: PqrstPhase[] = [
+const PQRST_PHASES: StudyPhase[] = [
   {
     index: 0,
     shortLabel: 'Preview',
@@ -86,14 +88,53 @@ const PQRST_PHASES: PqrstPhase[] = [
     title: '3. fázis — Self-Recitation',
     percent: 'utolsó 30%',
     prompt:
-      'Csukd be a jegyzetet, és mondd fel emlékezetből a választ az ellenőrző kérdésekre!',
+      'Csukd be a jegyzetet, és mondd fel vagy írd le emlékezetből a választ az ellenőrző kérdésekre!',
     accent: 'text-emerald-800 bg-emerald-50 border-emerald-200',
   },
 ];
 
-function getPhaseIndex(secondsLeft: number, totalSeconds: number): number {
+const RETRIEVAL_FIRST_PHASES: StudyPhase[] = [
+  {
+    index: 0,
+    shortLabel: 'Recall',
+    title: '1. fázis — Felidézés fejből (Nincs újraolvasás!)',
+    percent: 'első 30%',
+    prompt:
+      'Nyitott jegyzet nélkül írd le a Feynman-lapra mindazt, amire emlékszel: fő fogalmak, összefüggések, ábrák.',
+    accent: 'text-amber-800 bg-amber-50 border-amber-200',
+  },
+  {
+    index: 1,
+    shortLabel: 'Check',
+    title: '2. fázis — Ellenőrzés & Tanulókártyák',
+    percent: 'középső 50%',
+    prompt:
+      'Most nézd meg a kvízt/kártyákat vagy a jegyzetet, és jelöld be pontosan, hol voltak hiányosságok vagy tévesztések.',
+    accent: 'text-teal-800 bg-teal-50 border-teal-200',
+  },
+  {
+    index: 2,
+    shortLabel: 'Patch',
+    title: '3. fázis — Hiánypótló összegzés',
+    percent: 'utolsó 20%',
+    prompt:
+      'Egészítsd ki a Feynman-lapodat a hiányzó részletekkel, és fogalmazd meg saját szavaiddal 2–3 mondatban!',
+    accent: 'text-emerald-800 bg-emerald-50 border-emerald-200',
+  },
+];
+
+function getPhaseIndex(
+  secondsLeft: number,
+  totalSeconds: number,
+  isRetrievalFirst: boolean,
+): number {
   const elapsed = Math.max(0, totalSeconds - secondsLeft);
   const progress = Math.min(1, totalSeconds > 0 ? elapsed / totalSeconds : 0);
+  if (isRetrievalFirst) {
+    if (progress < 0.3) return 0;
+    if (progress < 0.8) return 1;
+    return 2;
+  }
   if (progress < 0.2) return 0;
   if (progress < 0.7) return 1;
   return 2;
@@ -111,27 +152,30 @@ function loadSoundPreference(): boolean {
 export function FocusPlayer({
   state,
   activeSession,
+  todayIso,
   onExit,
   onCompleteWithGate,
+  onSaveFeynmanNotes,
   onSelectSession,
 }: FocusPlayerProps) {
   const focusMinutes = state.scheduleProfile.pomodoroConfig.focusMinutes;
   const shortBreak = state.scheduleProfile.pomodoroConfig.shortBreakMinutes;
   const longBreak = state.scheduleProfile.pomodoroConfig.longBreakMinutes;
 
+  const isRetrievalFirst = activeSession?.sessionType === 'SPACED_REVIEW';
+  const activePhases = isRetrievalFirst ? RETRIEVAL_FIRST_PHASES : PQRST_PHASES;
+
   const focusTotalSeconds = focusMinutes * 60;
 
   const [mode, setMode] = useState<'FOCUS' | 'BREAK'>('FOCUS');
-  const [completedBlocks, setCompletedBlocks] = useState(() => {
-    const today = new Date();
-    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    return state.sessions.filter(
+  const [completedBlocks, setCompletedBlocks] = useState(() =>
+    state.sessions.filter(
       (s) =>
         s.date === todayIso &&
         s.status === 'COMPLETED' &&
         (s.sessionType === 'DEEP_STUDY' || s.sessionType === 'SPACED_REVIEW'),
-    ).length;
-  });
+    ).length,
+  );
   const [secondsLeft, setSecondsLeft] = useState(focusTotalSeconds);
   const [isRunning, setIsRunning] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundPreference());
@@ -239,15 +283,15 @@ export function FocusPlayer({
       const remaining = Math.max(0, Math.ceil((target - Date.now()) / 1000));
       setSecondsLeft(remaining);
 
-      // Detect PQRST phase transition in FOCUS mode
+      // Detect PQRST / Retrieval-First phase transition in FOCUS mode
       if (mode === 'FOCUS' && remaining > 0) {
-        const nextPhase = getPhaseIndex(remaining, totalSeconds);
+        const nextPhase = getPhaseIndex(remaining, totalSeconds, isRetrievalFirst);
         if (nextPhase > lastPhaseRef.current) {
           lastPhaseRef.current = nextPhase;
           if (soundEnabled) {
             playPhaseChime();
           }
-          const phase = PQRST_PHASES[nextPhase];
+          const phase = activePhases[nextPhase];
           setPhaseBanner(`Fázisváltás: ${phase.title}`);
           window.setTimeout(() => {
             setPhaseBanner((curr) =>
@@ -287,11 +331,11 @@ export function FocusPlayer({
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [isRunning, mode, totalSeconds, soundEnabled, focusMinutes]);
+  }, [isRunning, mode, totalSeconds, soundEnabled, focusMinutes, isRetrievalFirst, activePhases]);
 
   // Update browser tab title with live countdown while running
-  const phaseIndex = getPhaseIndex(secondsLeft, totalSeconds);
-  const currentPhase = PQRST_PHASES[phaseIndex];
+  const phaseIndex = getPhaseIndex(secondsLeft, totalSeconds, isRetrievalFirst);
+  const currentPhase = activePhases[phaseIndex];
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const secs = String(secondsLeft % 60).padStart(2, '0');
 
@@ -554,21 +598,40 @@ export function FocusPlayer({
           </p>
         </div>
 
-        {/* PQRST Phase Bar */}
+        {/* PQRST / Retrieval-First Phase Bar */}
         {mode === 'FOCUS' && (
           <div className="mt-8 space-y-3 border-t border-stone-100 pt-6">
+            <div className="flex items-center justify-between text-[11px] font-bold tracking-wider text-stone-500 uppercase">
+              <span>
+                {isRetrievalFirst
+                  ? 'Retrieval-First mód (Ismétlés)'
+                  : 'PQRST + Cornell mód'}
+              </span>
+              <span>
+                {isRetrievalFirst ? '30% / 50% / 20%' : '20% / 50% / 30%'}
+              </span>
+            </div>
+
             <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-stone-100">
               <div
-                className={`h-full transition-all ${phaseIndex >= 0 ? 'bg-sky-500' : 'bg-stone-200'}`}
-                style={{ width: '20%', opacity: phaseIndex === 0 ? 1 : 0.45 }}
+                className={`h-full transition-all ${
+                  isRetrievalFirst ? 'bg-amber-500' : 'bg-sky-500'
+                }`}
+                style={{
+                  width: isRetrievalFirst ? '30%' : '20%',
+                  opacity: phaseIndex === 0 ? 1 : 0.45,
+                }}
               />
               <div
-                className={`h-full transition-all ${phaseIndex >= 1 ? 'bg-teal-600' : 'bg-stone-200'}`}
+                className="h-full bg-teal-600 transition-all"
                 style={{ width: '50%', opacity: phaseIndex === 1 ? 1 : 0.45 }}
               />
               <div
-                className={`h-full transition-all ${phaseIndex >= 2 ? 'bg-emerald-600' : 'bg-stone-200'}`}
-                style={{ width: '30%', opacity: phaseIndex === 2 ? 1 : 0.45 }}
+                className="h-full bg-emerald-600 transition-all"
+                style={{
+                  width: isRetrievalFirst ? '20%' : '30%',
+                  opacity: phaseIndex === 2 ? 1 : 0.45,
+                }}
               />
             </div>
 
@@ -588,6 +651,33 @@ export function FocusPlayer({
           </div>
         )}
       </div>
+
+      {/* Built-in Feynman Blank-Page Recall Sheet */}
+      {lesson && (
+        <div className="rounded-2xl border border-stone-200 bg-white p-5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-bold tracking-wider text-stone-600 uppercase">
+                Feynman-lap (üres lapos felidézés)
+              </h2>
+              <p className="text-[11px] text-stone-500">
+                Írd le fejből a kulcsfogalmakat és összefüggéseket — automatikusan mentve a leckéhez.
+              </p>
+            </div>
+            <span className="text-[11px] font-mono text-stone-400">
+              {(lesson.feynmanNotes ?? '').length} kar.
+            </span>
+          </div>
+          <textarea
+            id="feynman-scratchpad"
+            rows={4}
+            value={lesson.feynmanNotes ?? ''}
+            onChange={(e) => onSaveFeynmanNotes(lesson.id, e.target.value)}
+            placeholder="Mire emlékszel fejből ebből az előadásból? Fogalmak, ábrák, 3 fő tézis…"
+            className="w-full resize-y rounded-xl border border-stone-200 bg-stone-50/50 px-3.5 py-2.5 text-sm leading-relaxed text-stone-900 placeholder:text-stone-400 focus:border-teal-600 focus:bg-white focus:outline-none"
+          />
+        </div>
+      )}
 
       {/* Quick Material Links */}
       <div className="rounded-2xl border border-stone-200 bg-white p-5">

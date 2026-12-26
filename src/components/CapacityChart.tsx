@@ -1,15 +1,14 @@
 import type { AppState } from '../types/models';
 import { DAY_SHORT_LABELS } from '../lib/constants';
-import { addDays, formatShortDate, getDayOfWeek, toISODate } from '../lib/dateUtils';
+import { addDays, formatShortDate, getDayOfWeek } from '../lib/dateUtils';
 import { getDayCapacity } from '../lib/scheduler';
 
 interface CapacityChartProps {
   state: AppState;
-  todayIso?: string;
+  todayIso: string;
 }
 
-export function CapacityChart({ state, todayIso }: CapacityChartProps) {
-  const today = todayIso ?? toISODate(new Date());
+export function CapacityChart({ state, todayIso: today }: CapacityChartProps) {
 
   const days = Array.from({ length: 14 }, (_, idx) => {
     const date = addDays(today, idx);

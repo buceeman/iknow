@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -9,6 +9,7 @@ import {
   Sun,
   Timer,
   Trash2,
+  Undo2,
 } from 'lucide-react';
 import type {
   AppState,
@@ -23,7 +24,7 @@ import type {
   SyncStatus,
 } from './types/models';
 import { createSeedState } from './data/seed';
-import { generateId, toISODate } from './lib/dateUtils';
+import { generateId, isPastSleepCutoff, toISODate } from './lib/dateUtils';
 import { applyLessonRating, applySessionCompletion, runDynamicReplan } from './lib/scheduler';
 import {
   loadAppState,
@@ -41,6 +42,8 @@ import { GuidedLessonModal } from './components/GuidedLessonModal';
 import { BulkImportModal } from './components/BulkImportModal';
 import { ExamSimulatorModal } from './components/ExamSimulatorModal';
 
+const LAST_SYNCED_KEY = 'oxipo_last_synced_at';
+
 const NAV_ITEMS: Array<{ id: AppView; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: 'Napi Irányítópult', icon: LayoutDashboard },
   { id: 'curriculum', label: 'Tantárgyak & Leckék', icon: BookOpen },
@@ -48,9 +51,25 @@ const NAV_ITEMS: Array<{ id: AppView; label: string; icon: typeof LayoutDashboar
   { id: 'schedule', label: 'Kapacitás & Sync', icon: CalendarClock },
 ];
 
+interface ToastState {
+  message: string;
+  undoLabel?: string;
+  onUndo?: () => void;
+}
+
 export function App() {
   const [state, setState] = useState<AppState>(() => loadAppState());
   const [credentials, setCredentials] = useState<GistCredentials>(() => loadGistCredentials());
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(LAST_SYNCED_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const [todayIso] = useState(() => toISODate(new Date()));
+  const [nowClock, setNowClock] = useState(() => new Date());
+
   const [view, setView] = useState<AppView>('dashboard');
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -74,16 +93,42 @@ export function App() {
   });
   const [lastReport, setLastReport] = useState<ReplanReport | null>(null);
 
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() => {
+    const creds = loadGistCredentials();
+    return creds.token && creds.gistId ? 'syncing' : 'local';
+  });
   const [pendingRemoteState, setPendingRemoteState] = useState<AppState | null>(null);
   const [showConflictModal, setShowConflictModal] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
 
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === message ? null : curr));
-    }, 3200);
+  const toastTimerRef = useRef<number | null>(null);
+  const isFirstAutoSyncRef = useRef(true);
+  const lastPushedUpdatedAtRef = useRef<string>(state.updatedAt);
+
+  const showToast = useCallback((message: string, undo?: () => void) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ message, undoLabel: undo ? 'Visszavonás' : undefined, onUndo: undo });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, undo ? 5500 : 3200);
+  }, []);
+
+  const recordSyncedAt = useCallback((iso: string) => {
+    setLastSyncedAt(iso);
+    try {
+      localStorage.setItem(LAST_SYNCED_KEY, iso);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  // Refresh clock once per minute for sleep cutoff indicator
+  useEffect(() => {
+    const id = window.setInterval(() => setNowClock(new Date()), 60_000);
+    return () => window.clearInterval(id);
   }, []);
 
   // Persist every AppState change immediately to localStorage
@@ -112,7 +157,6 @@ export function App() {
     if (!creds.token || !creds.gistId) return;
 
     let cancelled = false;
-    setSyncStatus('syncing');
 
     fetchGistState(creds)
       .then((res) => {
@@ -124,6 +168,7 @@ export function App() {
           setShowConflictModal(true);
         } else {
           setSyncStatus('synced');
+          recordSyncedAt(new Date().toISOString());
         }
       })
       .catch(() => {
@@ -134,7 +179,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [recordSyncedAt]);
 
   const updateState = useCallback((updater: (prev: AppState) => AppState) => {
     setState((prev) => updater(prev));
@@ -147,12 +192,12 @@ export function App() {
   }, []);
 
   const handlePushGist = useCallback(
-    async (stateToPush?: AppState) => {
+    async (stateToPush?: AppState, silent = false) => {
       const targetState = stateToPush ?? state;
       if (!credentials.token) return;
       if (!navigator.onLine) {
         setSyncStatus('pending_offline');
-        showToast('Offline mód: helyileg mentve, szinkronizálás függőben.');
+        if (!silent) showToast('Offline mód: helyileg mentve, szinkronizálás függőben.');
         return;
       }
 
@@ -164,31 +209,59 @@ export function App() {
           setCredentials(nextCreds);
           saveGistCredentials(nextCreds);
         }
+        lastPushedUpdatedAtRef.current = targetState.updatedAt;
+        recordSyncedAt(new Date().toISOString());
         setSyncStatus('synced');
-        showToast('Sikeresen szinkronizálva a GitHub Secret Gisttel.');
+        if (!silent) showToast('Sikeresen szinkronizálva a GitHub Secret Gisttel.');
       } catch {
         setSyncStatus(navigator.onLine ? 'error' : 'pending_offline');
-        showToast('Szinkronizálási hiba — a helyi mentés biztonságban van.');
+        if (!silent) showToast('Szinkronizálási hiba — a helyi mentés biztonságban van.');
       }
     },
-    [credentials, state, showToast],
+    [credentials, state, showToast, recordSyncedAt],
   );
+
+  // Debounced automatic background Gist sync (6s after state changes)
+  useEffect(() => {
+    if (isFirstAutoSyncRef.current) {
+      isFirstAutoSyncRef.current = false;
+      return;
+    }
+    if (!credentials.token || !credentials.gistId) return;
+    if (showConflictModal || pendingRemoteState) return;
+    if (state.updatedAt === lastPushedUpdatedAtRef.current) return;
+
+    const timerId = window.setTimeout(() => {
+      void handlePushGist(state, true);
+    }, 6000);
+
+    return () => window.clearTimeout(timerId);
+  }, [
+    state,
+    credentials.token,
+    credentials.gistId,
+    showConflictModal,
+    pendingRemoteState,
+    handlePushGist,
+  ]);
 
   const handlePullGist = useCallback(async () => {
     if (!credentials.token || !credentials.gistId) return;
     setSyncStatus('syncing');
     try {
       const res = await fetchGistState(credentials);
+      lastPushedUpdatedAtRef.current = res.state.updatedAt;
       setState(res.state);
       setPendingRemoteState(null);
       setShowConflictModal(false);
       setSyncStatus('synced');
+      recordSyncedAt(new Date().toISOString());
       showToast('Felhős mentés sikeresen betöltve.');
     } catch {
       setSyncStatus(navigator.onLine ? 'error' : 'pending_offline');
       showToast('Nem sikerült letölteni a Gist mentést.');
     }
-  }, [credentials, showToast]);
+  }, [credentials, showToast, recordSyncedAt]);
 
   const handleReplan = () => {
     const { sessions, report } = runDynamicReplan(state);
@@ -232,18 +305,32 @@ export function App() {
   };
 
   const handleExamRateLesson = (lessonId: string, rating: FeynmanRating) => {
-    const todayIso = toISODate(new Date());
     updateState((prev) => ({
       ...prev,
       updatedAt: new Date().toISOString(),
       lessons: prev.lessons.map((lesson) =>
         lesson.id === lessonId
-          ? applyLessonRating(lesson, { recallScore: null, feynmanRating: rating }, todayIso)
+          ? applyLessonRating(
+              lesson,
+              { recallScore: null, feynmanRating: rating },
+              todayIso,
+              'EXAM_SIM',
+            )
           : lesson,
       ),
     }));
     showToast('Vizsgaszimuláció eredménye mentve — ismétlés frissítve.');
   };
+
+  const handleSaveFeynmanNotes = useCallback((lessonId: string, notes: string) => {
+    updateState((prev) => ({
+      ...prev,
+      updatedAt: new Date().toISOString(),
+      lessons: prev.lessons.map((l) =>
+        l.id === lessonId ? { ...l, feynmanNotes: notes } : l,
+      ),
+    }));
+  }, [updateState]);
 
   const handleAddSubject = (subject: Subject) => {
     updateState((prev) => ({
@@ -252,6 +339,15 @@ export function App() {
       subjects: [...prev.subjects, subject],
     }));
     showToast(`Tantárgy hozzáadva: ${subject.name}`);
+  };
+
+  const handleUpdateSubject = (updated: Subject) => {
+    updateState((prev) => ({
+      ...prev,
+      updatedAt: new Date().toISOString(),
+      subjects: prev.subjects.map((s) => (s.id === updated.id ? updated : s)),
+    }));
+    showToast(`Tantárgy frissítve: ${updated.name}`);
   };
 
   const handleDeleteSubject = (subjectId: string) => {
@@ -288,6 +384,11 @@ export function App() {
   };
 
   const handleDeleteLesson = (lessonId: string) => {
+    const removedLesson = state.lessons.find((l) => l.id === lessonId);
+    if (!removedLesson) return;
+    const removedMaterials = state.materials.filter((m) => m.lessonId === lessonId);
+    const removedSessions = state.sessions.filter((s) => s.lessonId === lessonId);
+
     updateState((prev) => ({
       ...prev,
       updatedAt: new Date().toISOString(),
@@ -295,7 +396,17 @@ export function App() {
       materials: prev.materials.filter((m) => m.lessonId !== lessonId),
       sessions: prev.sessions.filter((s) => s.lessonId !== lessonId),
     }));
-    showToast('Lecke eltávolítva.');
+
+    showToast(`„${removedLesson.title}” törölve.`, () => {
+      updateState((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        lessons: [...prev.lessons, removedLesson],
+        materials: [...prev.materials, ...removedMaterials],
+        sessions: [...prev.sessions, ...removedSessions],
+      }));
+      showToast('Lecke visszaállítva.');
+    });
   };
 
   const handleUpdateMaterial = (updated: MaterialAsset) => {
@@ -318,13 +429,15 @@ export function App() {
   };
 
   const handleCompleteLightSession = (sessionId: string) => {
-    const nextState = applySessionCompletion(state, sessionId, {
-      recallScore: null,
-      feynmanRating: null,
-    });
+    const nextState = applySessionCompletion(
+      state,
+      sessionId,
+      { recallScore: null, feynmanRating: null },
+      todayIso,
+    );
     setState(nextState);
     if (credentials.token) {
-      void handlePushGist(nextState);
+      void handlePushGist(nextState, true);
     }
     showToast('Blokk lezárva (az olvasás/audió önmagában nem zárja le a leckét).');
   };
@@ -333,12 +446,12 @@ export function App() {
     sessionId: string,
     payload: { recallScore: number | null; feynmanRating: FeynmanRating | null },
   ) => {
-    const nextState = applySessionCompletion(state, sessionId, payload);
+    const nextState = applySessionCompletion(state, sessionId, payload, todayIso);
     setState(nextState);
     setActiveSessionId(null);
     setView('dashboard');
     if (credentials.token) {
-      void handlePushGist(nextState);
+      void handlePushGist(nextState, true);
     }
     showToast('Aktív felidézés rögzítve — következő ismétlés ütemezve!');
   };
@@ -356,12 +469,21 @@ export function App() {
       return;
     }
 
+    const lesson = state.lessons.find((l) => l.id === lessonId);
+    const sessionType =
+      lesson &&
+      (lesson.status === 'NEEDS_REVIEW' ||
+        lesson.status === 'PROCESSED' ||
+        lesson.status === 'MASTERED')
+        ? 'SPACED_REVIEW'
+        : 'DEEP_STUDY';
+
     const newSession: StudySession = {
       id: generateId('ses'),
-      date: toISODate(new Date()),
-      orderInDay: state.sessions.filter((s) => s.date === toISODate(new Date())).length + 1,
+      date: todayIso,
+      orderInDay: state.sessions.filter((s) => s.date === todayIso).length + 1,
       lessonId,
-      sessionType: 'DEEP_STUDY',
+      sessionType,
       status: 'PLANNED',
       recallScore: null,
       feynmanRating: null,
@@ -375,6 +497,7 @@ export function App() {
     setView('focus');
   };
 
+  const pastCutoff = isPastSleepCutoff(state.scheduleProfile.sleepCutoffTime, nowClock);
   const activeSession = activeSessionId
     ? state.sessions.find((s) => s.id === activeSessionId) ?? null
     : null;
@@ -445,6 +568,7 @@ export function App() {
             <SyncBadge
               status={syncStatus}
               hasCredentials={Boolean(credentials.token)}
+              lastSyncedAt={lastSyncedAt}
               onSyncNow={() => void handlePushGist()}
               onOpenConflict={() => setShowConflictModal(true)}
               onOpenSettings={() => setView('schedule')}
@@ -472,6 +596,8 @@ export function App() {
           {view === 'dashboard' && (
             <TodayDashboard
               state={state}
+              todayIso={todayIso}
+              pastCutoff={pastCutoff}
               lastReport={lastReport}
               onDismissReport={() => setLastReport(null)}
               onReplan={handleReplan}
@@ -479,6 +605,7 @@ export function App() {
                 setActiveSessionId(session.id);
                 setView('focus');
               }}
+              onStartLessonFocus={handleStartLessonFocus}
               onSkipSession={handleSkipSession}
               onCompleteLightSession={handleCompleteLightSession}
               onOpenWizard={() => {
@@ -492,6 +619,7 @@ export function App() {
           {view === 'curriculum' && (
             <CurriculumMatrix
               state={state}
+              todayIso={todayIso}
               onOpenWizard={(subId) => {
                 setWizardDefaultSubjectId(subId);
                 setWizardOpen(true);
@@ -501,6 +629,7 @@ export function App() {
                 setBulkImportOpen(true);
               }}
               onAddSubject={handleAddSubject}
+              onUpdateSubject={handleUpdateSubject}
               onRequestDeleteSubject={(sub) => setSubjectPendingDelete(sub)}
               onDeleteLesson={handleDeleteLesson}
               onUpdateMaterial={handleUpdateMaterial}
@@ -511,12 +640,14 @@ export function App() {
           {view === 'focus' && (
             <FocusPlayer
               state={state}
+              todayIso={todayIso}
               activeSession={activeSession}
               onExit={() => {
                 setActiveSessionId(null);
                 setView('dashboard');
               }}
               onSelectSession={(s) => setActiveSessionId(s.id)}
+              onSaveFeynmanNotes={handleSaveFeynmanNotes}
               onCompleteWithGate={handleCompleteWithGate}
             />
           )}
@@ -524,7 +655,9 @@ export function App() {
           {view === 'schedule' && (
             <ScheduleSettings
               state={state}
+              todayIso={todayIso}
               credentials={credentials}
+              lastSyncedAt={lastSyncedAt}
               onUpdateState={updateState}
               onSaveCredentials={handleSaveCredentials}
               onPushGist={() => handlePushGist()}
@@ -678,10 +811,12 @@ export function App() {
               </button>
               <button
                 onClick={() => {
+                  lastPushedUpdatedAtRef.current = pendingRemoteState.updatedAt;
                   setState(pendingRemoteState);
                   setPendingRemoteState(null);
                   setShowConflictModal(false);
                   setSyncStatus('synced');
+                  recordSyncedAt(new Date().toISOString());
                   showToast('Újabb felhős mentés betöltve.');
                 }}
                 className="rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 cursor-pointer"
@@ -693,10 +828,21 @@ export function App() {
         </div>
       )}
 
-      {/* Subtle Toast */}
+      {/* Subtle Toast (with optional Undo action) */}
       {toast && (
-        <div className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-stone-900 px-4 py-2 text-xs font-semibold text-white shadow-lg lg:bottom-6 animate-fade-in">
-          {toast}
+        <div className="fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full bg-stone-900 px-4 py-2 text-xs font-semibold text-white shadow-lg lg:bottom-6 animate-fade-in">
+          <span>{toast.message}</span>
+          {toast.onUndo && (
+            <button
+              id="btn-toast-undo"
+              type="button"
+              onClick={toast.onUndo}
+              className="inline-flex items-center gap-1 rounded-full bg-teal-600 px-2.5 py-0.5 text-[11px] font-bold text-white transition hover:bg-teal-500 cursor-pointer"
+            >
+              <Undo2 className="h-3 w-3" />
+              {toast.undoLabel}
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -5,10 +5,12 @@ import {
   Copy,
   FileText,
   Headphones,
+  History,
   Layers,
   ListPlus,
   Minus,
   Network,
+  Pencil,
   Plus,
   Square,
   Trash2,
@@ -33,15 +35,19 @@ import {
   SUBJECT_COLORS,
   WEIGHT_LABELS,
 } from '../lib/constants';
-import { addDays, formatShortDate, generateId, toISODate } from '../lib/dateUtils';
+import { addDays, formatShortDate, generateId } from '../lib/dateUtils';
 import { computeSubjectReadiness } from '../lib/scheduler';
 import { buildExplanationPdfPrompt, copyTextToClipboard } from '../lib/promptGenerator';
+import { SubjectEditModal } from './SubjectEditModal';
+import { LessonHistoryModal } from './LessonHistoryModal';
 
 interface CurriculumMatrixProps {
   state: AppState;
+  todayIso: string;
   onOpenWizard: (subjectId?: string) => void;
   onOpenBulkImport: (subjectId?: string) => void;
   onAddSubject: (subject: Subject) => void;
+  onUpdateSubject: (subject: Subject) => void;
   onRequestDeleteSubject: (subject: Subject) => void;
   onDeleteLesson: (lessonId: string) => void;
   onUpdateMaterial: (material: MaterialAsset) => void;
@@ -71,9 +77,11 @@ const WEIGHT_BADGE: Record<LessonWeight, string> = {
 
 export function CurriculumMatrix({
   state,
+  todayIso,
   onOpenWizard,
   onOpenBulkImport,
   onAddSubject,
+  onUpdateSubject,
   onRequestDeleteSubject,
   onDeleteLesson,
   onUpdateMaterial,
@@ -81,9 +89,11 @@ export function CurriculumMatrix({
 }: CurriculumMatrixProps) {
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('ALL');
   const [editingMaterial, setEditingMaterial] = useState<MaterialAsset | null>(null);
+  const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
+  const [historyLesson, setHistoryLesson] = useState<Lesson | null>(null);
   const [showNewSubject, setShowNewSubject] = useState(false);
   const [newSubName, setNewSubName] = useState('');
-  const [newSubDate, setNewSubDate] = useState(addDays(toISODate(new Date()), 20));
+  const [newSubDate, setNewSubDate] = useState(() => addDays(todayIso, 20));
   const [newSubPriority, setNewSubPriority] = useState(4);
 
   const subjectMap = new Map(state.subjects.map((s) => [s.id, s]));
@@ -250,18 +260,33 @@ export function CurriculumMatrix({
         })}
 
         {selectedSubjectId !== 'ALL' && subjectMap.has(selectedSubjectId) && (
-          <button
-            id="btn-delete-selected-subject"
-            type="button"
-            onClick={() => {
-              const sub = subjectMap.get(selectedSubjectId);
-              if (sub) onRequestDeleteSubject(sub);
-            }}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50/50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 cursor-pointer"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            <span>Tantárgy törlése</span>
-          </button>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button
+              id="btn-edit-selected-subject"
+              type="button"
+              onClick={() => {
+                const sub = subjectMap.get(selectedSubjectId);
+                if (sub) setEditingSubject(sub);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 transition hover:bg-stone-50 cursor-pointer"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span>Szerkesztés</span>
+            </button>
+
+            <button
+              id="btn-delete-selected-subject"
+              type="button"
+              onClick={() => {
+                const sub = subjectMap.get(selectedSubjectId);
+                if (sub) onRequestDeleteSubject(sub);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50/50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Tantárgy törlése</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -392,6 +417,13 @@ export function CurriculumMatrix({
                             Tanulás
                           </button>
                           <button
+                            onClick={() => setHistoryLesson(lesson)}
+                            className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700 cursor-pointer"
+                            title="Előzménynapló és Feynman-jegyzet"
+                          >
+                            <History className="h-3.5 w-3.5" />
+                          </button>
+                          <button
                             onClick={() => onDeleteLesson(lesson.id)}
                             className="rounded-lg p-1.5 text-stone-400 transition hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
                             title="Lecke törlése"
@@ -442,6 +474,27 @@ export function CurriculumMatrix({
           />
         );
       })()}
+
+      {/* Edit Subject Modal */}
+      {editingSubject && (
+        <SubjectEditModal
+          subject={editingSubject}
+          onClose={() => setEditingSubject(null)}
+          onSave={(updated) => {
+            onUpdateSubject(updated);
+            setEditingSubject(null);
+          }}
+        />
+      )}
+
+      {/* Lesson History & Feynman Notes Modal */}
+      {historyLesson && (
+        <LessonHistoryModal
+          lesson={historyLesson}
+          subjectName={subjectMap.get(historyLesson.subjectId)?.name ?? ''}
+          onClose={() => setHistoryLesson(null)}
+        />
+      )}
     </div>
   );
 }

@@ -22,18 +22,20 @@ import { SESSION_TYPE_LABELS, WEIGHT_SHORT } from '../lib/constants';
 import {
   diffDays,
   formatHungarianDate,
-  isPastSleepCutoff,
-  toISODate,
+  formatShortDate,
 } from '../lib/dateUtils';
 import { computePrepStudyBalance, computeSubjectReadiness } from '../lib/scheduler';
 import { CapacityChart } from './CapacityChart';
 
 interface TodayDashboardProps {
   state: AppState;
+  todayIso: string;
+  pastCutoff: boolean;
   lastReport: ReplanReport | null;
   onDismissReport: () => void;
   onReplan: () => void;
   onStartSession: (session: StudySession) => void;
+  onStartLessonFocus: (lessonId: string) => void;
   onSkipSession: (sessionId: string) => void;
   onCompleteLightSession: (sessionId: string) => void;
   onOpenWizard: () => void;
@@ -68,19 +70,34 @@ const SESSION_META: Record<
 
 export function TodayDashboard({
   state,
+  todayIso: today,
+  pastCutoff,
   lastReport,
   onDismissReport,
   onReplan,
   onStartSession,
+  onStartLessonFocus,
   onSkipSession,
   onCompleteLightSession,
   onOpenWizard,
   onOpenExamSimulator,
 }: TodayDashboardProps) {
-  const today = toISODate(new Date());
-  const pastCutoff = isPastSleepCutoff(state.scheduleProfile.sleepCutoffTime);
   const subjectMap = new Map(state.subjects.map((s) => [s.id, s]));
   const lessonMap = new Map(state.lessons.map((l) => [l.id, l]));
+
+  const overdueLessons = state.lessons
+    .filter((l) => l.nextReviewDate !== null && l.nextReviewDate < today)
+    .sort((a, b) => (a.nextReviewDate ?? '').localeCompare(b.nextReviewDate ?? ''));
+
+  const weakLessons = state.lessons
+    .filter((l) => {
+      if (l.status === 'NEEDS_REVIEW') return true;
+      const last = l.reviewHistory?.[l.reviewHistory.length - 1];
+      return Boolean(
+        last && (last.feynmanRating === 'CONFUSED' || (last.recallScore !== null && last.recallScore < 60)),
+      );
+    })
+    .slice(0, 4);
 
   const todaySessions = state.sessions
     .filter((s) => s.date === today)
@@ -453,10 +470,79 @@ export function TodayDashboard({
           )}
         </div>
 
-        {/* Upcoming Sessions Column */}
-        <div className="space-y-3">
-          <h2 className="text-base font-bold text-stone-900">Következő napok</h2>
-          <div className="rounded-2xl border border-stone-200 bg-white p-4">
+        {/* Right Rail: Overdue, Weak Lessons & Upcoming */}
+        <div className="space-y-4">
+          {overdueLessons.length > 0 && (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-4">
+              <div className="mb-2 flex items-center gap-1.5 text-rose-700">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <h2 className="text-xs font-extrabold uppercase tracking-wider">
+                  Lejárt ismétlések ({overdueLessons.length})
+                </h2>
+              </div>
+              <ul className="space-y-2">
+                {overdueLessons.slice(0, 4).map((l) => (
+                  <li
+                    key={l.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-rose-200/70 bg-white px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-stone-900">{l.title}</p>
+                      <p className="font-mono text-[10px] text-rose-700">
+                        Esedékes volt: {formatShortDate(l.nextReviewDate!)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onStartLessonFocus(l.id)}
+                      className="shrink-0 rounded-lg bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800 cursor-pointer"
+                    >
+                      Ismétlés
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {weakLessons.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4">
+              <h2 className="mb-2 text-xs font-extrabold uppercase tracking-wider text-amber-800">
+                Leggyengébb leckék ({weakLessons.length})
+              </h2>
+              <ul className="space-y-2">
+                {weakLessons.map((l) => {
+                  const last = l.reviewHistory?.[l.reviewHistory.length - 1];
+                  return (
+                    <li
+                      key={l.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-amber-200/70 bg-white px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-stone-900">{l.title}</p>
+                        <p className="text-[10px] text-amber-800">
+                          {last?.recallScore !== null && last?.recallScore !== undefined
+                            ? `Utolsó kvíz: ${last.recallScore}%`
+                            : 'Ismétlendő (Zavaros)'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onStartLessonFocus(l.id)}
+                        className="shrink-0 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                      >
+                        Gyakorlás
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <h2 className="text-base font-bold text-stone-900">Következő napok</h2>
+            <div className="rounded-2xl border border-stone-200 bg-white p-4">
             {upcomingSessions.length === 0 ? (
               <p className="py-4 text-center text-xs text-stone-500">
                 Nincs további betervezett blokk.
@@ -491,6 +577,7 @@ export function TodayDashboard({
                 })}
               </ul>
             )}
+            </div>
           </div>
         </div>
       </div>

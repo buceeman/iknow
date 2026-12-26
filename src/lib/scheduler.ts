@@ -454,6 +454,7 @@ export function applyLessonRating(
   lesson: Lesson,
   payload: { recallScore: number | null; feynmanRating: FeynmanRating | null },
   todayIso = toISODate(new Date()),
+  source: 'FOCUS' | 'EXAM_SIM' = 'FOCUS',
 ): Lesson {
   const { recallScore, feynmanRating } = payload;
   const isConfused =
@@ -461,12 +462,18 @@ export function applyLessonRating(
   const isClear =
     feynmanRating === 'CLEAR' || (recallScore !== null && recallScore >= 80);
 
+  const reviewHistory = [
+    ...(lesson.reviewHistory ?? []),
+    { date: todayIso, recallScore, feynmanRating, source },
+  ];
+
   if (isConfused) {
     return {
       ...lesson,
       status: 'NEEDS_REVIEW',
       repetitionStage: Math.max(1, lesson.repetitionStage),
       nextReviewDate: addDays(todayIso, 1),
+      reviewHistory,
     };
   }
 
@@ -478,6 +485,7 @@ export function applyLessonRating(
       status: nextStage >= 3 ? 'MASTERED' : 'PROCESSED',
       repetitionStage: nextStage,
       nextReviewDate: addDays(todayIso, intervalDays),
+      reviewHistory,
     };
   }
 
@@ -488,6 +496,7 @@ export function applyLessonRating(
     status: 'PROCESSED',
     repetitionStage: nextStage,
     nextReviewDate: addDays(todayIso, 1),
+    reviewHistory,
   };
 }
 
