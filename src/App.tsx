@@ -35,6 +35,7 @@ import { CurriculumMatrix } from './components/CurriculumMatrix';
 import { FocusPlayer } from './components/FocusPlayer';
 import { ScheduleSettings } from './components/ScheduleSettings';
 import { GuidedLessonModal } from './components/GuidedLessonModal';
+import { BulkImportModal } from './components/BulkImportModal';
 
 const NAV_ITEMS: Array<{ id: AppView; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: 'Napi Irányítópult', icon: LayoutDashboard },
@@ -50,6 +51,10 @@ export function App() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardDefaultSubjectId, setWizardDefaultSubjectId] = useState<string | undefined>(
+    undefined,
+  );
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const [bulkDefaultSubjectId, setBulkDefaultSubjectId] = useState<string | undefined>(
     undefined,
   );
   const [lastReport, setLastReport] = useState<ReplanReport | null>(null);
@@ -184,6 +189,21 @@ export function App() {
       return { ...next, sessions };
     });
     showToast(`„${lesson.title}” hozzáadva és ütemezve.`);
+  };
+
+  const handleBulkCreateLessons = (newLessons: Lesson[], newMaterials: MaterialAsset[]) => {
+    setState((prev) => {
+      const next: AppState = {
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        lessons: [...prev.lessons, ...newLessons],
+        materials: [...prev.materials, ...newMaterials],
+      };
+      const { sessions, report } = runDynamicReplan(next);
+      setLastReport(report);
+      return { ...next, sessions };
+    });
+    showToast(`${newLessons.length} lecke importálva és ütemezve.`);
   };
 
   const handleAddSubject = (subject: Subject) => {
@@ -386,6 +406,10 @@ export function App() {
                 setWizardDefaultSubjectId(subId);
                 setWizardOpen(true);
               }}
+              onOpenBulkImport={(subId) => {
+                setBulkDefaultSubjectId(subId);
+                setBulkImportOpen(true);
+              }}
               onAddSubject={handleAddSubject}
               onDeleteLesson={handleDeleteLesson}
               onUpdateMaterial={handleUpdateMaterial}
@@ -455,6 +479,17 @@ export function App() {
           existingLessons={state.lessons}
           onClose={() => setWizardOpen(false)}
           onCreate={handleCreateLesson}
+        />
+      )}
+
+      {/* Bulk Syllabus Import Modal */}
+      {bulkImportOpen && (
+        <BulkImportModal
+          subjects={state.subjects}
+          defaultSubjectId={bulkDefaultSubjectId}
+          existingLessons={state.lessons}
+          onClose={() => setBulkImportOpen(false)}
+          onImport={handleBulkCreateLessons}
         />
       )}
 

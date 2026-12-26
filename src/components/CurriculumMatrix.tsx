@@ -2,9 +2,11 @@ import { useState } from 'react';
 import {
   Check,
   CheckSquare,
+  Copy,
   FileText,
   Headphones,
   Layers,
+  ListPlus,
   Minus,
   Network,
   Plus,
@@ -33,10 +35,12 @@ import {
 } from '../lib/constants';
 import { addDays, formatShortDate, generateId, toISODate } from '../lib/dateUtils';
 import { computeSubjectReadiness } from '../lib/scheduler';
+import { buildExplanationPdfPrompt, copyTextToClipboard } from '../lib/promptGenerator';
 
 interface CurriculumMatrixProps {
   state: AppState;
   onOpenWizard: (subjectId?: string) => void;
+  onOpenBulkImport: (subjectId?: string) => void;
   onAddSubject: (subject: Subject) => void;
   onDeleteLesson: (lessonId: string) => void;
   onUpdateMaterial: (material: MaterialAsset) => void;
@@ -67,6 +71,7 @@ const WEIGHT_BADGE: Record<LessonWeight, string> = {
 export function CurriculumMatrix({
   state,
   onOpenWizard,
+  onOpenBulkImport,
   onAddSubject,
   onDeleteLesson,
   onUpdateMaterial,
@@ -125,6 +130,17 @@ export function CurriculumMatrix({
           </button>
 
           <button
+            id="btn-bulk-import"
+            onClick={() =>
+              onOpenBulkImport(selectedSubjectId === 'ALL' ? undefined : selectedSubjectId)
+            }
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-2 text-sm font-semibold text-teal-800 transition hover:bg-teal-100 cursor-pointer"
+          >
+            <ListPlus className="h-4 w-4" />
+            <span>Tömeges import</span>
+          </button>
+
+          <button
             id="btn-add-lesson-matrix"
             onClick={() =>
               onOpenWizard(selectedSubjectId === 'ALL' ? undefined : selectedSubjectId)
@@ -132,7 +148,7 @@ export function CurriculumMatrix({
             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-800 cursor-pointer"
           >
             <Plus className="h-4 w-4" />
-            <span>Új lecke (Vezetett hozzáadás)</span>
+            <span>Új lecke</span>
           </button>
         </div>
       </div>
@@ -389,31 +405,42 @@ export function CurriculumMatrix({
       </div>
 
       {/* Edit Material Modal */}
-      {editingMaterial && (
-        <MaterialEditModal
-          material={editingMaterial}
-          onClose={() => setEditingMaterial(null)}
-          onSave={(updated) => {
-            onUpdateMaterial(updated);
-            setEditingMaterial(null);
-          }}
-        />
-      )}
+      {editingMaterial && (() => {
+        const lesson = state.lessons.find((l) => l.id === editingMaterial.lessonId);
+        const subject = lesson ? subjectMap.get(lesson.subjectId) : undefined;
+        return (
+          <MaterialEditModal
+            material={editingMaterial}
+            lesson={lesson}
+            subjectName={subject?.name ?? ''}
+            onClose={() => setEditingMaterial(null)}
+            onSave={(updated) => {
+              onUpdateMaterial(updated);
+              setEditingMaterial(null);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }
 
 function MaterialEditModal({
   material,
+  lesson,
+  subjectName,
   onClose,
   onSave,
 }: {
   material: MaterialAsset;
+  lesson?: Lesson;
+  subjectName: string;
   onClose: () => void;
   onSave: (m: MaterialAsset) => void;
 }) {
   const [status, setStatus] = useState<MaterialStatus>(material.status);
   const [note, setNote] = useState(material.resourceLinkOrNote);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [checklist, setChecklist] = useState<QualityChecklist>(
     material.qualityChecklist ?? {
       hasOutline: false,
@@ -424,6 +451,19 @@ function MaterialEditModal({
   );
 
   const isPdf = material.type === 'EXPLANATION_PDF';
+
+  const handleCopyPrompt = async () => {
+    const prompt = buildExplanationPdfPrompt({
+      subjectName,
+      lessonTitle: lesson?.title ?? '',
+      weight: lesson?.weight ?? 'MEDIUM',
+    });
+    const ok = await copyTextToClipboard(prompt);
+    if (ok) {
+      setCopiedPrompt(true);
+      window.setTimeout(() => setCopiedPrompt(false), 2400);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 p-4 backdrop-blur-[2px]">
@@ -484,9 +524,26 @@ function MaterialEditModal({
 
           {isPdf && (
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-stone-700">
-                Prompt-minőség ellenőrzőlista
-              </p>
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-stone-700">
+                  Prompt-minőség ellenőrzőlista
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPrompt()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 transition hover:bg-teal-100 cursor-pointer"
+                >
+                  {copiedPrompt ? (
+                    <>
+                      <Check className="h-3 w-3" /> Kimásolva!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" /> AI-prompt másolása
+                    </>
+                  )}
+                </button>
+              </div>
               {(
                 [
                   { key: 'hasOutline', label: 'Tematika' },

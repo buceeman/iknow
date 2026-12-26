@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Check,
   CheckSquare,
+  Copy,
   FileText,
   Headphones,
   Layers,
@@ -28,6 +29,7 @@ import {
   getRecommendedMaterialTypes,
 } from '../lib/constants';
 import { generateId } from '../lib/dateUtils';
+import { buildExplanationPdfPrompt, copyTextToClipboard } from '../lib/promptGenerator';
 
 interface GuidedLessonModalProps {
   subjects: Subject[];
@@ -82,6 +84,22 @@ export function GuidedLessonModal({
     hasGlossary: false,
     hasCheckQuestions: false,
   });
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  const selectedSubject = subjects.find((s) => s.id === subjectId);
+
+  const handleCopyPrompt = async () => {
+    const prompt = buildExplanationPdfPrompt({
+      subjectName: selectedSubject?.name ?? '',
+      lessonTitle: title.trim() || 'Új előadás',
+      weight,
+    });
+    const ok = await copyTextToClipboard(prompt);
+    if (ok) {
+      setCopiedPrompt(true);
+      window.setTimeout(() => setCopiedPrompt(false), 2400);
+    }
+  };
 
   const recommended = getRecommendedMaterialTypes(weight);
   const optional = getOptionalMaterialTypes(weight);
@@ -353,6 +371,31 @@ export function GuidedLessonModal({
 
           {step === 3 && (
             <div className="space-y-4">
+              <div className="flex flex-col gap-2.5 rounded-xl border border-teal-200 bg-teal-50/50 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="text-xs text-teal-950">
+                  <p className="font-bold">Még nincs kész a Magyarázó PDF?</p>
+                  <p className="mt-0.5 text-teal-800/90">
+                    Másold ki a súlyozásra szabott NotebookLM / Gemini promptot egy kattintással.
+                  </p>
+                </div>
+                <button
+                  id="btn-copy-ai-prompt-wizard"
+                  type="button"
+                  onClick={() => void handleCopyPrompt()}
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold text-white transition hover:bg-teal-800 cursor-pointer"
+                >
+                  {copiedPrompt ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" /> Kimásolva!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" /> Prompt másolása
+                    </>
+                  )}
+                </button>
+              </div>
+
               <p className="text-sm text-stone-600">
                 Mielőtt elkezded a fókusz tanulást, ellenőrizd, hogy a{' '}
                 <strong>Magyarázó PDF</strong> tartalmazza-e a hatékony PQRST feldolgozáshoz
