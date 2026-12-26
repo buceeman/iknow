@@ -1,0 +1,500 @@
+import { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ExternalLink,
+  FileText,
+  Headphones,
+  Layers,
+  Network,
+  Pause,
+  Play,
+  RotateCcw,
+  ShieldCheck,
+} from 'lucide-react';
+import type {
+  AppState,
+  FeynmanRating,
+  MaterialType,
+  StudySession,
+} from '../types/models';
+import {
+  FEYNMAN_LABELS,
+  MATERIAL_LABELS,
+  SESSION_TYPE_LABELS,
+} from '../lib/constants';
+
+interface FocusPlayerProps {
+  state: AppState;
+  activeSession: StudySession | null;
+  onExit: () => void;
+  onCompleteWithGate: (
+    sessionId: string,
+    payload: { recallScore: number | null; feynmanRating: FeynmanRating | null },
+  ) => void;
+  onSelectSession: (session: StudySession) => void;
+}
+
+const MATERIAL_ICONS: Record<MaterialType, typeof FileText> = {
+  EXPLANATION_PDF: FileText,
+  FLASHCARDS_QUIZ: Layers,
+  MINDMAP: Network,
+  AUDIO_OVERVIEW: Headphones,
+};
+
+interface PqrstPhase {
+  index: number;
+  title: string;
+  percent: string;
+  prompt: string;
+  accent: string;
+}
+
+const PQRST_PHASES: PqrstPhase[] = [
+  {
+    index: 0,
+    title: '1. fázis — Preview & Question',
+    percent: 'első 20%',
+    prompt:
+      'Fusd át a tematikát, a blokk-összefoglalókat és olvasd el az ellenőrző kérdéseket. Ne olvasd még a fő szöveget!',
+    accent: 'text-sky-700 bg-sky-50 border-sky-200',
+  },
+  {
+    index: 1,
+    title: '2. fázis — Read',
+    percent: 'középső 50%',
+    prompt:
+      'Olvasd el a blokkokat a kérdésekre keresve a választ. Csak a blokk végén emelj ki, maximum a szöveg 10–15%-át!',
+    accent: 'text-teal-800 bg-teal-50 border-teal-200',
+  },
+  {
+    index: 2,
+    title: '3. fázis — Self-Recitation',
+    percent: 'utolsó 30%',
+    prompt:
+      'Csukd be a jegyzetet, és mondd fel emlékezetből a választ az ellenőrző kérdésekre!',
+    accent: 'text-emerald-800 bg-emerald-50 border-emerald-200',
+  },
+];
+
+export function FocusPlayer({
+  state,
+  activeSession,
+  onExit,
+  onCompleteWithGate,
+  onSelectSession,
+}: FocusPlayerProps) {
+  const focusMinutes = state.scheduleProfile.pomodoroConfig.focusMinutes;
+  const shortBreak = state.scheduleProfile.pomodoroConfig.shortBreakMinutes;
+  const longBreak = state.scheduleProfile.pomodoroConfig.longBreakMinutes;
+
+  const totalSeconds = focusMinutes * 60;
+  const [secondsLeft, setSecondsLeft] = useState(totalSeconds);
+  const [isRunning, setIsRunning] = useState(false);
+  const [mode, setMode] = useState<'FOCUS' | 'BREAK'>('FOCUS');
+  const [completedBlocks, setCompletedBlocks] = useState(0);
+
+  // Active Recall Gate modal
+  const [showGate, setShowGate] = useState(false);
+  const [recallScore, setRecallScore] = useState<string>('');
+  const [feynman, setFeynman] = useState<FeynmanRating | null>(null);
+
+  useEffect(() => {
+    setSecondsLeft(mode === 'FOCUS' ? focusMinutes * 60 : (completedBlocks > 0 && completedBlocks % 4 === 0 ? longBreak : shortBreak) * 60);
+    setIsRunning(false);
+  }, [focusMinutes, shortBreak, longBreak, mode, activeSession?.id, completedBlocks]);
+
+  useEffect(() => {
+    if (!isRunning) return;
+    const id = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setIsRunning(false);
+          if (mode === 'FOCUS') {
+            setCompletedBlocks((b) => b + 1);
+            setShowGate(true);
+          } else {
+            setMode('FOCUS');
+          }
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isRunning, mode]);
+
+  const plannedSessions = state.sessions
+    .filter((s) => s.status === 'PLANNED' && (s.sessionType === 'DEEP_STUDY' || s.sessionType === 'SPACED_REVIEW'))
+    .slice(0, 6);
+
+  if (!activeSession) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-6 py-8 animate-fade-in">
+        <div className="text-center">
+          <h1 className="text-2xl font-extrabold tracking-tight text-stone-900">
+            Fókusz Mód (PQRST + Cornell)
+          </h1>
+          <p className="mt-1.5 text-sm text-stone-500">
+            Válassz egy aktív tanulási vagy ismétlő blokkot a Pomodoro időzítő elindításához.
+          </p>
+        </div>
+
+        <div className="space-y-2.5">
+          {plannedSessions.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-10 text-center text-sm text-stone-500">
+              Nincs aktív tervezett blokk. Futtass Újratervezést a Napi Irányítópulton.
+            </div>
+          ) : (
+            plannedSessions.map((s) => {
+              const lesson = state.lessons.find((l) => l.id === s.lessonId);
+              const subject = lesson
+                ? state.subjects.find((sub) => sub.id === lesson.subjectId)
+                : undefined;
+              if (!lesson || !subject) return null;
+              return (
+                <button
+                  key={s.id}
+                  onClick={() => onSelectSession(s)}
+                  className="flex w-full items-center justify-between rounded-xl border border-stone-200 bg-white p-4 text-left transition hover:border-teal-400 hover:shadow-xs cursor-pointer"
+                >
+                  <div>
+                    <span
+                      className="text-xs font-semibold"
+                      style={{ color: subject.color }}
+                    >
+                      {subject.name} • {SESSION_TYPE_LABELS[s.sessionType]}
+                    </span>
+                    <p className="font-bold text-stone-900">{lesson.title}</p>
+                  </div>
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white">
+                    <Play className="h-3.5 w-3.5 fill-current" /> Indítás
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const lesson = state.lessons.find((l) => l.id === activeSession.lessonId);
+  const subject = lesson
+    ? state.subjects.find((s) => s.id === lesson.subjectId)
+    : undefined;
+  const lessonMaterials = state.materials.filter(
+    (m) => m.lessonId === activeSession.lessonId && m.status !== 'SKIPPED_BY_WEIGHT',
+  );
+
+  // Compute PQRST phase progress
+  const elapsed = Math.max(0, totalSeconds - secondsLeft);
+  const progress = Math.min(1, totalSeconds > 0 ? elapsed / totalSeconds : 0);
+  const phaseIndex = progress < 0.2 ? 0 : progress < 0.7 ? 1 : 2;
+  const currentPhase = PQRST_PHASES[phaseIndex];
+
+  const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+  const secs = String(secondsLeft % 60).padStart(2, '0');
+
+  const isMandatoryLongBreak = completedBlocks > 0 && completedBlocks % 4 === 0;
+  const parsedScore = recallScore.trim() === '' ? null : Math.max(0, Math.min(100, Number(recallScore)));
+  const canConfirmGate = parsedScore !== null || feynman !== null;
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6 py-2 animate-fade-in">
+      {/* Minimal Header */}
+      <div className="flex items-center justify-between">
+        <button
+          onClick={onExit}
+          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-stone-600 transition hover:bg-stone-200/70 cursor-pointer"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span>Vissza</span>
+        </button>
+
+        <div className="flex items-center gap-2 text-xs font-semibold text-stone-500">
+          <span>
+            Befejezett blokkok: <strong className="text-stone-900">{completedBlocks}</strong>
+          </span>
+          {isMandatoryLongBreak && (
+            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-800">
+              Kötelező {longBreak} p szünet!
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Main Focus Card */}
+      <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-xs sm:p-10">
+        <div className="text-center">
+          <p
+            className="text-xs font-bold tracking-wider uppercase"
+            style={{ color: subject?.color ?? '#0F766E' }}
+          >
+            {subject?.name} • {SESSION_TYPE_LABELS[activeSession.sessionType]}
+          </p>
+          <h1 className="mt-1 text-xl font-extrabold text-stone-900 sm:text-2xl">
+            {lesson?.title}
+          </h1>
+
+          {/* Timer mode pills */}
+          <div className="mt-5 inline-flex rounded-full border border-stone-200 bg-stone-50 p-1">
+            <button
+              onClick={() => setMode('FOCUS')}
+              className={`rounded-full px-3.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                mode === 'FOCUS'
+                  ? 'bg-white text-stone-900 shadow-xs'
+                  : 'text-stone-500 hover:text-stone-800'
+              }`}
+            >
+              Fókusz ({focusMinutes} p)
+            </button>
+            <button
+              onClick={() => setMode('BREAK')}
+              className={`rounded-full px-3.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                mode === 'BREAK'
+                  ? 'bg-white text-stone-900 shadow-xs'
+                  : 'text-stone-500 hover:text-stone-800'
+              }`}
+            >
+              {isMandatoryLongBreak ? `Hosszú szünet (${longBreak} p)` : `Szünet (${shortBreak} p)`}
+            </button>
+          </div>
+
+          {/* Big Countdown */}
+          <div className="my-8 font-mono text-7xl font-bold tracking-tight text-stone-900 tabular-nums sm:text-8xl">
+            {mins}:{secs}
+          </div>
+
+          {/* Controls */}
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              onClick={() => setIsRunning((r) => !r)}
+              className="inline-flex items-center gap-2 rounded-2xl bg-teal-700 px-7 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-teal-800 cursor-pointer"
+            >
+              {isRunning ? (
+                <>
+                  <Pause className="h-4 w-4 fill-current" /> Szünet
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4 fill-current" /> Indítás
+                </>
+              )}
+            </button>
+
+            <button
+              onClick={() => {
+                setIsRunning(false);
+                setSecondsLeft(
+                  mode === 'FOCUS'
+                    ? focusMinutes * 60
+                    : (isMandatoryLongBreak ? longBreak : shortBreak) * 60,
+                );
+              }}
+              className="inline-flex items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 cursor-pointer"
+              title="Alaphelyzetbe állítás"
+            >
+              <RotateCcw className="h-4 w-4" />
+            </button>
+
+            <button
+              id="btn-finish-session-gate"
+              onClick={() => {
+                setIsRunning(false);
+                setShowGate(true);
+              }}
+              className="inline-flex items-center gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 px-5 py-3 text-sm font-bold text-emerald-800 transition hover:bg-emerald-100 cursor-pointer"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              Blokk lezárása
+            </button>
+          </div>
+        </div>
+
+        {/* PQRST Phase Bar */}
+        {mode === 'FOCUS' && (
+          <div className="mt-10 space-y-3 border-t border-stone-100 pt-6">
+            <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-stone-100">
+              <div
+                className={`h-full transition-all ${phaseIndex >= 0 ? 'bg-sky-500' : 'bg-stone-200'}`}
+                style={{ width: '20%', opacity: phaseIndex === 0 ? 1 : 0.45 }}
+              />
+              <div
+                className={`h-full transition-all ${phaseIndex >= 1 ? 'bg-teal-600' : 'bg-stone-200'}`}
+                style={{ width: '50%', opacity: phaseIndex === 1 ? 1 : 0.45 }}
+              />
+              <div
+                className={`h-full transition-all ${phaseIndex >= 2 ? 'bg-emerald-600' : 'bg-stone-200'}`}
+                style={{ width: '30%', opacity: phaseIndex === 2 ? 1 : 0.45 }}
+              />
+            </div>
+
+            <div className={`rounded-2xl border p-4 ${currentPhase.accent}`}>
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-extrabold uppercase tracking-wide">
+                  {currentPhase.title}
+                </p>
+                <span className="font-mono text-[11px] font-semibold opacity-80">
+                  {currentPhase.percent}
+                </span>
+              </div>
+              <p className="mt-1.5 text-sm font-medium leading-relaxed">
+                {currentPhase.prompt}
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Quick Material Links */}
+      <div className="rounded-2xl border border-stone-200 bg-white p-5">
+        <h2 className="mb-3 text-xs font-bold tracking-wider text-stone-500 uppercase">
+          Csatolt tananyagok gyors elérése
+        </h2>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {lessonMaterials.map((m) => {
+            const Icon = MATERIAL_ICONS[m.type];
+            const isUrl = /^https?:\/\//i.test(m.resourceLinkOrNote);
+            return (
+              <div
+                key={m.id}
+                className="flex items-center justify-between gap-2 rounded-xl border border-stone-100 bg-stone-50/70 px-3.5 py-2.5"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Icon className="h-4 w-4 shrink-0 text-stone-500" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-stone-800">
+                      {MATERIAL_LABELS[m.type]}
+                    </p>
+                    <p className="truncate text-[11px] text-stone-500">
+                      {m.resourceLinkOrNote || (m.status === 'READY' ? 'Kész' : 'Még nincs csatolva')}
+                    </p>
+                  </div>
+                </div>
+                {isUrl && (
+                  <a
+                    href={m.resourceLinkOrNote}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="shrink-0 rounded-lg p-1.5 text-teal-700 hover:bg-teal-50"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Completion Gate Modal (Active Recall Gate — Guardrail #3) */}
+      {showGate && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/50 p-4 backdrop-blur-[2px]">
+          <div className="animate-fade-in w-full max-w-md rounded-2xl border border-stone-200 bg-white shadow-2xl">
+            <div className="border-b border-stone-100 px-6 py-4">
+              <div className="flex items-center gap-2 text-teal-700">
+                <ShieldCheck className="h-5 w-5" />
+                <span className="text-xs font-bold tracking-wider uppercase">
+                  Kötelező Aktív Kimeneti Kapu
+                </span>
+              </div>
+              <h2 className="mt-1 text-lg font-extrabold text-stone-900">
+                Session lezárása és önértékelés
+              </h2>
+              <p className="mt-1 text-xs text-stone-500">
+                A lecke nem kaphat „Feldolgozott” státuszt puszta olvasás után. Adj meg egy kvíz
+                eredményt <strong>vagy</strong> válassz Feynman-értékelést!
+              </p>
+            </div>
+
+            <div className="space-y-5 px-6 py-5">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-stone-700">
+                  Kvíz / Tanulókártya eredmény (%) — opcionális
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  placeholder="pl. 82"
+                  value={recallScore}
+                  onChange={(e) => setRecallScore(e.target.value)}
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50/50 px-3.5 py-2.5 font-mono text-sm focus:border-teal-600 focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-semibold text-stone-700">
+                  Feynman-önértékelés (el tudod magyarázni fejből?)
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      {
+                        value: 'CLEAR' as FeynmanRating,
+                        tone: 'border-emerald-300 bg-emerald-50 text-emerald-900',
+                        hint: '+1/+3/+7 nap',
+                      },
+                      {
+                        value: 'PARTIAL' as FeynmanRating,
+                        tone: 'border-amber-300 bg-amber-50 text-amber-900',
+                        hint: '+1 nap',
+                      },
+                      {
+                        value: 'CONFUSED' as FeynmanRating,
+                        tone: 'border-rose-300 bg-rose-50 text-rose-900',
+                        hint: 'Ismétlendő',
+                      },
+                    ] as const
+                  ).map(({ value, tone, hint }) => {
+                    const active = feynman === value;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setFeynman(value)}
+                        className={`rounded-xl border p-2.5 text-center transition cursor-pointer ${
+                          active
+                            ? `${tone} ring-1 ring-current`
+                            : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+                        }`}
+                      >
+                        <p className="text-xs font-bold">{FEYNMAN_LABELS[value]}</p>
+                        <p className="mt-0.5 text-[10px] opacity-75">{hint}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-stone-100 px-6 py-4">
+              <button
+                onClick={() => setShowGate(false)}
+                className="rounded-lg px-3 py-2 text-xs font-semibold text-stone-600 hover:bg-stone-100 cursor-pointer"
+              >
+                Mégse
+              </button>
+              <button
+                id="btn-confirm-recall-gate"
+                disabled={!canConfirmGate}
+                onClick={() => {
+                  onCompleteWithGate(activeSession.id, {
+                    recallScore: parsedScore,
+                    feynmanRating: feynman,
+                  });
+                  setShowGate(false);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-40 cursor-pointer"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                Lezárás és következő kör ütemezése
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
