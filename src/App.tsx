@@ -4,6 +4,7 @@ import {
   BookOpen,
   CalendarClock,
   GraduationCap,
+  HelpCircle,
   LayoutDashboard,
   Moon,
   Sun,
@@ -38,6 +39,7 @@ import { TodayDashboard } from './components/TodayDashboard';
 import { CurriculumMatrix } from './components/CurriculumMatrix';
 import { FocusPlayer } from './components/FocusPlayer';
 import { ScheduleSettings } from './components/ScheduleSettings';
+import { GuidePage } from './components/GuidePage';
 import { GuidedLessonModal } from './components/GuidedLessonModal';
 import { BulkImportModal } from './components/BulkImportModal';
 import { ExamSimulatorModal } from './components/ExamSimulatorModal';
@@ -49,6 +51,7 @@ const NAV_ITEMS: Array<{ id: AppView; label: string; icon: typeof LayoutDashboar
   { id: 'curriculum', label: 'Tantárgyak & Leckék', icon: BookOpen },
   { id: 'focus', label: 'Fókusz Mód', icon: Timer },
   { id: 'schedule', label: 'Kapacitás & Sync', icon: CalendarClock },
+  { id: 'guide', label: 'Útmutató', icon: HelpCircle },
 ];
 
 interface ToastState {
@@ -680,11 +683,21 @@ export function App() {
               onRequestDeleteSubject={(sub) => setSubjectPendingDelete(sub)}
             />
           )}
+
+          {view === 'guide' && (
+            <GuidePage
+              onNavigate={(target) => setView(target)}
+              onOpenWizard={() => {
+                setWizardDefaultSubjectId(undefined);
+                setWizardOpen(true);
+              }}
+            />
+          )}
         </main>
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-stone-200 bg-white lg:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-stone-200 bg-white lg:hidden">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const active = view === id;
           return (

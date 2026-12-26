@@ -115,7 +115,7 @@ export interface AppState {
   sessions: StudySession[];
 }
 
-export type AppView = 'dashboard' | 'curriculum' | 'focus' | 'schedule';
+export type AppView = 'dashboard' | 'curriculum' | 'focus' | 'schedule' | 'guide';
 
 export interface GistCredentials {
   token: string;
