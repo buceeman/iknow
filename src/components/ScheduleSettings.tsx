@@ -10,7 +10,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { AppState, GistCredentials } from '../types/models';
+import type { AppState, GistCredentials, Subject } from '../types/models';
 import { DAY_LABELS, DAY_ORDER } from '../lib/constants';
 import { testGistConnection } from '../lib/gistSync';
 import { exportStateAsJsonFile, isValidAppState } from '../lib/storage';
@@ -25,6 +25,7 @@ interface ScheduleSettingsProps {
   onPullGist: () => Promise<void>;
   onImportState: (imported: AppState) => void;
   onResetDemoData: () => void;
+  onRequestDeleteSubject: (subject: Subject) => void;
 }
 
 export function ScheduleSettings({
@@ -36,6 +37,7 @@ export function ScheduleSettings({
   onPullGist,
   onImportState,
   onResetDemoData,
+  onRequestDeleteSubject,
 }: ScheduleSettingsProps) {
   const [tokenInput, setTokenInput] = useState(credentials.token);
   const [gistIdInput, setGistIdInput] = useState(credentials.gistId);
@@ -343,12 +345,23 @@ export function ScheduleSettings({
               key={sub.id}
               className="rounded-xl border border-stone-100 bg-stone-50/60 p-3"
             >
-              <div className="flex items-center gap-2">
-                <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: sub.color }}
-                />
-                <span className="truncate text-xs font-bold text-stone-900">{sub.name}</span>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: sub.color }}
+                  />
+                  <span className="truncate text-xs font-bold text-stone-900">{sub.name}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onRequestDeleteSubject(sub)}
+                  className="shrink-0 rounded-lg p-1 text-stone-400 transition hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                  title={`${sub.name} törlése`}
+                  aria-label={`${sub.name} törlése`}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
               </div>
               <input
                 type="date"

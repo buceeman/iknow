@@ -42,6 +42,7 @@ interface CurriculumMatrixProps {
   onOpenWizard: (subjectId?: string) => void;
   onOpenBulkImport: (subjectId?: string) => void;
   onAddSubject: (subject: Subject) => void;
+  onRequestDeleteSubject: (subject: Subject) => void;
   onDeleteLesson: (lessonId: string) => void;
   onUpdateMaterial: (material: MaterialAsset) => void;
   onStartLessonFocus: (lessonId: string) => void;
@@ -73,6 +74,7 @@ export function CurriculumMatrix({
   onOpenWizard,
   onOpenBulkImport,
   onAddSubject,
+  onRequestDeleteSubject,
   onDeleteLesson,
   onUpdateMaterial,
   onStartLessonFocus,
@@ -85,9 +87,13 @@ export function CurriculumMatrix({
   const [newSubPriority, setNewSubPriority] = useState(4);
 
   const subjectMap = new Map(state.subjects.map((s) => [s.id, s]));
+  const effectiveSubjectId =
+    selectedSubjectId === 'ALL' || subjectMap.has(selectedSubjectId)
+      ? selectedSubjectId
+      : 'ALL';
 
   const filteredLessons = state.lessons
-    .filter((l) => selectedSubjectId === 'ALL' || l.subjectId === selectedSubjectId)
+    .filter((l) => effectiveSubjectId === 'ALL' || l.subjectId === effectiveSubjectId)
     .sort((a, b) => {
       if (a.subjectId !== b.subjectId) return a.subjectId.localeCompare(b.subjectId);
       return a.orderIndex - b.orderIndex;
@@ -242,6 +248,21 @@ export function CurriculumMatrix({
             </button>
           );
         })}
+
+        {selectedSubjectId !== 'ALL' && subjectMap.has(selectedSubjectId) && (
+          <button
+            id="btn-delete-selected-subject"
+            type="button"
+            onClick={() => {
+              const sub = subjectMap.get(selectedSubjectId);
+              if (sub) onRequestDeleteSubject(sub);
+            }}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50/50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 cursor-pointer"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>Tantárgy törlése</span>
+          </button>
+        )}
       </div>
 
       {/* Lessons Table */}

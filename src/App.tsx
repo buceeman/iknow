@@ -5,7 +5,10 @@ import {
   CalendarClock,
   GraduationCap,
   LayoutDashboard,
+  Moon,
+  Sun,
   Timer,
+  Trash2,
 } from 'lucide-react';
 import type {
   AppState,
@@ -59,6 +62,16 @@ export function App() {
     undefined,
   );
   const [examSimulatorOpen, setExamSimulatorOpen] = useState(false);
+  const [subjectPendingDelete, setSubjectPendingDelete] = useState<Subject | null>(null);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      const saved = localStorage.getItem('oxipo_theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [lastReport, setLastReport] = useState<ReplanReport | null>(null);
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
@@ -77,6 +90,16 @@ export function App() {
   useEffect(() => {
     saveAppState(state);
   }, [state]);
+
+  // Apply light/dark theme class to document root and persist
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem('oxipo_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   // Reset scroll position when switching views so sticky header never hides page title
   useEffect(() => {
@@ -229,6 +252,39 @@ export function App() {
       subjects: [...prev.subjects, subject],
     }));
     showToast(`Tantárgy hozzáadva: ${subject.name}`);
+  };
+
+  const handleDeleteSubject = (subjectId: string) => {
+    const target = state.subjects.find((s) => s.id === subjectId);
+    const removedLessonIds = new Set(
+      state.lessons.filter((l) => l.subjectId === subjectId).map((l) => l.id),
+    );
+    const activeBelongsToDeleted = activeSessionId
+      ? state.sessions.some(
+          (s) => s.id === activeSessionId && removedLessonIds.has(s.lessonId),
+        )
+      : false;
+
+    updateState((prev) => ({
+      ...prev,
+      updatedAt: new Date().toISOString(),
+      subjects: prev.subjects.filter((s) => s.id !== subjectId),
+      lessons: prev.lessons.filter((l) => l.subjectId !== subjectId),
+      materials: prev.materials.filter((m) => !removedLessonIds.has(m.lessonId)),
+      sessions: prev.sessions.filter((s) => !removedLessonIds.has(s.lessonId)),
+    }));
+
+    if (activeBelongsToDeleted) {
+      setActiveSessionId(null);
+      setView('curriculum');
+    }
+
+    setSubjectPendingDelete(null);
+    showToast(
+      target
+        ? `„${target.name}” és kapcsolódó leckéi törölve.`
+        : 'Tantárgy törölve.',
+    );
   };
 
   const handleDeleteLesson = (lessonId: string) => {
@@ -385,13 +441,30 @@ export function App() {
             Aktív vizsgaidőszak • {state.subjects.length} tantárgy • {state.lessons.length} lecke
           </div>
 
-          <SyncBadge
-            status={syncStatus}
-            hasCredentials={Boolean(credentials.token)}
-            onSyncNow={() => void handlePushGist()}
-            onOpenConflict={() => setShowConflictModal(true)}
-            onOpenSettings={() => setView('schedule')}
-          />
+          <div className="flex items-center gap-2">
+            <SyncBadge
+              status={syncStatus}
+              hasCredentials={Boolean(credentials.token)}
+              onSyncNow={() => void handlePushGist()}
+              onOpenConflict={() => setShowConflictModal(true)}
+              onOpenSettings={() => setView('schedule')}
+            />
+
+            <button
+              id="btn-theme-toggle"
+              type="button"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 transition hover:border-stone-300 hover:bg-stone-50 cursor-pointer"
+              title={theme === 'dark' ? 'Világos mód' : 'Sötét mód'}
+              aria-label={theme === 'dark' ? 'Váltás világos módra' : 'Váltás sötét módra'}
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-4 w-4 text-amber-400" />
+              ) : (
+                <Moon className="h-4 w-4 text-stone-600" />
+              )}
+            </button>
+          </div>
         </header>
 
         {/* Active View */}
@@ -428,6 +501,7 @@ export function App() {
                 setBulkImportOpen(true);
               }}
               onAddSubject={handleAddSubject}
+              onRequestDeleteSubject={(sub) => setSubjectPendingDelete(sub)}
               onDeleteLesson={handleDeleteLesson}
               onUpdateMaterial={handleUpdateMaterial}
               onStartLessonFocus={handleStartLessonFocus}
@@ -464,6 +538,7 @@ export function App() {
                 setLastReport(null);
                 showToast('Mintaadatok visszaállítva.');
               }}
+              onRequestDeleteSubject={(sub) => setSubjectPendingDelete(sub)}
             />
           )}
         </main>
@@ -518,6 +593,59 @@ export function App() {
           onRateLesson={handleExamRateLesson}
         />
       )}
+
+      {/* Subject Delete Confirmation Modal */}
+      {subjectPendingDelete && (() => {
+        const lessonIds = new Set(
+          state.lessons
+            .filter((l) => l.subjectId === subjectPendingDelete.id)
+            .map((l) => l.id),
+        );
+        const lessonCount = lessonIds.size;
+        const sessionCount = state.sessions.filter((s) =>
+          lessonIds.has(s.lessonId),
+        ).length;
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/50 p-4 backdrop-blur-[2px]">
+            <div className="animate-fade-in w-full max-w-md rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl">
+              <div className="flex items-center gap-2 text-rose-700">
+                <Trash2 className="h-5 w-5" />
+                <h2 className="text-base font-extrabold text-stone-900">
+                  Tantárgy törlése
+                </h2>
+              </div>
+              <p className="mt-2 text-sm text-stone-600">
+                Biztosan törölni szeretnéd a(z){' '}
+                <strong className="text-stone-900">{subjectPendingDelete.name}</strong>{' '}
+                tantárgyat? Ez a művelet a következő elemeket is véglegesen eltávolítja:
+              </p>
+              <ul className="mt-3 space-y-1 rounded-xl border border-rose-200 bg-rose-50/50 px-4 py-3 text-xs font-medium text-rose-900">
+                <li>• {lessonCount} lecke és csatolt tananyagaik</li>
+                <li>• {sessionCount} ütemezett vagy befejezett tanulási blokk</li>
+              </ul>
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSubjectPendingDelete(null)}
+                  className="rounded-xl border border-stone-200 px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+                >
+                  Mégse
+                </button>
+                <button
+                  id="btn-confirm-delete-subject"
+                  type="button"
+                  onClick={() => handleDeleteSubject(subjectPendingDelete.id)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-800 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Végleges törlés
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Cloud Sync Conflict Resolution Modal */}
       {showConflictModal && pendingRemoteState && (
