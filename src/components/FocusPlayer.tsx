@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -11,6 +11,8 @@ import {
   Play,
   RotateCcw,
   ShieldCheck,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type {
   AppState,
@@ -23,6 +25,11 @@ import {
   MATERIAL_LABELS,
   SESSION_TYPE_LABELS,
 } from '../lib/constants';
+import {
+  playCompleteChime,
+  playPhaseChime,
+  unlockAudio,
+} from '../lib/audioChime';
 
 interface FocusPlayerProps {
   state: AppState;
@@ -35,6 +42,9 @@ interface FocusPlayerProps {
   onSelectSession: (session: StudySession) => void;
 }
 
+const SOUND_STORAGE_KEY = 'oxipo_sound_enabled';
+const DEFAULT_TITLE = 'OxIPO — Vizsgafelkészítő és Tanulásgyorsító Rendszer';
+
 const MATERIAL_ICONS: Record<MaterialType, typeof FileText> = {
   EXPLANATION_PDF: FileText,
   FLASHCARDS_QUIZ: Layers,
@@ -44,6 +54,7 @@ const MATERIAL_ICONS: Record<MaterialType, typeof FileText> = {
 
 interface PqrstPhase {
   index: number;
+  shortLabel: string;
   title: string;
   percent: string;
   prompt: string;
@@ -53,6 +64,7 @@ interface PqrstPhase {
 const PQRST_PHASES: PqrstPhase[] = [
   {
     index: 0,
+    shortLabel: 'Preview',
     title: '1. fázis — Preview & Question',
     percent: 'első 20%',
     prompt:
@@ -61,6 +73,7 @@ const PQRST_PHASES: PqrstPhase[] = [
   },
   {
     index: 1,
+    shortLabel: 'Read',
     title: '2. fázis — Read',
     percent: 'középső 50%',
     prompt:
@@ -69,6 +82,7 @@ const PQRST_PHASES: PqrstPhase[] = [
   },
   {
     index: 2,
+    shortLabel: 'Recite',
     title: '3. fázis — Self-Recitation',
     percent: 'utolsó 30%',
     prompt:
@@ -76,6 +90,23 @@ const PQRST_PHASES: PqrstPhase[] = [
     accent: 'text-emerald-800 bg-emerald-50 border-emerald-200',
   },
 ];
+
+function getPhaseIndex(secondsLeft: number, totalSeconds: number): number {
+  const elapsed = Math.max(0, totalSeconds - secondsLeft);
+  const progress = Math.min(1, totalSeconds > 0 ? elapsed / totalSeconds : 0);
+  if (progress < 0.2) return 0;
+  if (progress < 0.7) return 1;
+  return 2;
+}
+
+function loadSoundPreference(): boolean {
+  try {
+    const raw = localStorage.getItem(SOUND_STORAGE_KEY);
+    return raw === null ? true : raw === 'true';
+  } catch {
+    return true;
+  }
+}
 
 export function FocusPlayer({
   state,
@@ -88,44 +119,210 @@ export function FocusPlayer({
   const shortBreak = state.scheduleProfile.pomodoroConfig.shortBreakMinutes;
   const longBreak = state.scheduleProfile.pomodoroConfig.longBreakMinutes;
 
-  const totalSeconds = focusMinutes * 60;
-  const [secondsLeft, setSecondsLeft] = useState(totalSeconds);
-  const [isRunning, setIsRunning] = useState(false);
+  const focusTotalSeconds = focusMinutes * 60;
+
   const [mode, setMode] = useState<'FOCUS' | 'BREAK'>('FOCUS');
   const [completedBlocks, setCompletedBlocks] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(focusTotalSeconds);
+  const [isRunning, setIsRunning] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundPreference());
+  const [phaseBanner, setPhaseBanner] = useState<string | null>(null);
 
   // Active Recall Gate modal
   const [showGate, setShowGate] = useState(false);
   const [recallScore, setRecallScore] = useState<string>('');
   const [feynman, setFeynman] = useState<FeynmanRating | null>(null);
 
+  // Drift-free targetEndTime refs
+  const targetEndTimeRef = useRef<number | null>(null);
+  const lastPhaseRef = useRef<number>(0);
+  const prevSessionIdRef = useRef<string | null>(activeSession?.id ?? null);
+
+  const getModeDurationSeconds = useCallback(
+    (targetMode: 'FOCUS' | 'BREAK', blocksCount: number) => {
+      if (targetMode === 'FOCUS') return focusMinutes * 60;
+      return (blocksCount > 0 && blocksCount % 4 === 0 ? longBreak : shortBreak) * 60;
+    },
+    [focusMinutes, shortBreak, longBreak],
+  );
+
+  const totalSeconds = getModeDurationSeconds(mode, completedBlocks);
+
+  const resetTimer = useCallback(
+    (targetMode: 'FOCUS' | 'BREAK' = mode, blocksCount = completedBlocks) => {
+      targetEndTimeRef.current = null;
+      setIsRunning(false);
+      setSecondsLeft(getModeDurationSeconds(targetMode, blocksCount));
+      lastPhaseRef.current = 0;
+      setPhaseBanner(null);
+    },
+    [mode, completedBlocks, getModeDurationSeconds],
+  );
+
+  const switchMode = useCallback(
+    (nextMode: 'FOCUS' | 'BREAK') => {
+      setMode(nextMode);
+      resetTimer(nextMode, completedBlocks);
+    },
+    [completedBlocks, resetTimer],
+  );
+
+  const toggleRunning = useCallback(() => {
+    setIsRunning((currentlyRunning) => {
+      if (currentlyRunning) {
+        // Pause: lock exact remaining seconds from targetEndTime
+        if (targetEndTimeRef.current !== null) {
+          const remaining = Math.max(
+            0,
+            Math.ceil((targetEndTimeRef.current - Date.now()) / 1000),
+          );
+          setSecondsLeft(remaining);
+          targetEndTimeRef.current = null;
+        }
+        return false;
+      }
+
+      // Start / resume
+      unlockAudio();
+      const baseSeconds = secondsLeft > 0 ? secondsLeft : totalSeconds;
+      if (secondsLeft <= 0) {
+        setSecondsLeft(baseSeconds);
+        lastPhaseRef.current = 0;
+      }
+      targetEndTimeRef.current = Date.now() + baseSeconds * 1000;
+      return true;
+    });
+  }, [secondsLeft, totalSeconds]);
+
+  const toggleSound = useCallback(() => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SOUND_STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      if (next) {
+        unlockAudio();
+        playPhaseChime();
+      }
+      return next;
+    });
+  }, []);
+
+  // Reset when user selects a different session
   useEffect(() => {
-    setSecondsLeft(mode === 'FOCUS' ? focusMinutes * 60 : (completedBlocks > 0 && completedBlocks % 4 === 0 ? longBreak : shortBreak) * 60);
-    setIsRunning(false);
-  }, [focusMinutes, shortBreak, longBreak, mode, activeSession?.id, completedBlocks]);
+    const nextId = activeSession?.id ?? null;
+    if (prevSessionIdRef.current !== nextId) {
+      prevSessionIdRef.current = nextId;
+      targetEndTimeRef.current = null;
+      lastPhaseRef.current = 0;
+    }
+  }, [activeSession?.id]);
+
+  // Drift-free timer loop based on Date.now() + targetEndTime
+  useEffect(() => {
+    if (!isRunning || targetEndTimeRef.current === null) return;
+
+    const tick = () => {
+      const target = targetEndTimeRef.current;
+      if (target === null) return;
+
+      const remaining = Math.max(0, Math.ceil((target - Date.now()) / 1000));
+      setSecondsLeft(remaining);
+
+      // Detect PQRST phase transition in FOCUS mode
+      if (mode === 'FOCUS' && remaining > 0) {
+        const nextPhase = getPhaseIndex(remaining, totalSeconds);
+        if (nextPhase > lastPhaseRef.current) {
+          lastPhaseRef.current = nextPhase;
+          if (soundEnabled) {
+            playPhaseChime();
+          }
+          const phase = PQRST_PHASES[nextPhase];
+          setPhaseBanner(`Fázisváltás: ${phase.title}`);
+          window.setTimeout(() => {
+            setPhaseBanner((curr) =>
+              curr === `Fázisváltás: ${phase.title}` ? null : curr,
+            );
+          }, 4500);
+        }
+      }
+
+      if (remaining <= 0) {
+        targetEndTimeRef.current = null;
+        setIsRunning(false);
+        if (soundEnabled) {
+          playCompleteChime();
+        }
+        if (mode === 'FOCUS') {
+          setCompletedBlocks((b) => b + 1);
+          setShowGate(true);
+        } else {
+          setMode('FOCUS');
+          setSecondsLeft(focusMinutes * 60);
+          lastPhaseRef.current = 0;
+        }
+      }
+    };
+
+    tick();
+    const intervalId = window.setInterval(tick, 250);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        tick();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isRunning, mode, totalSeconds, soundEnabled, focusMinutes]);
+
+  // Update browser tab title with live countdown while running
+  const phaseIndex = getPhaseIndex(secondsLeft, totalSeconds);
+  const currentPhase = PQRST_PHASES[phaseIndex];
+  const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+  const secs = String(secondsLeft % 60).padStart(2, '0');
 
   useEffect(() => {
-    if (!isRunning) return;
-    const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setIsRunning(false);
-          if (mode === 'FOCUS') {
-            setCompletedBlocks((b) => b + 1);
-            setShowGate(true);
-          } else {
-            setMode('FOCUS');
-          }
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [isRunning, mode]);
+    if (!activeSession || !isRunning) {
+      document.title = DEFAULT_TITLE;
+      return;
+    }
+    const label = mode === 'FOCUS' ? currentPhase.shortLabel : 'Szünet';
+    document.title = `${mins}:${secs} • ${label} — OxIPO`;
+    return () => {
+      document.title = DEFAULT_TITLE;
+    };
+  }, [activeSession, isRunning, mode, currentPhase.shortLabel, mins, secs]);
+
+  // Keyboard shortcuts: Space (start/pause), R (reset)
+  useEffect(() => {
+    if (!activeSession || showGate) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        toggleRunning();
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        resetTimer();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeSession, showGate, toggleRunning, resetTimer]);
 
   const plannedSessions = state.sessions
-    .filter((s) => s.status === 'PLANNED' && (s.sessionType === 'DEEP_STUDY' || s.sessionType === 'SPACED_REVIEW'))
+    .filter(
+      (s) =>
+        s.status === 'PLANNED' &&
+        (s.sessionType === 'DEEP_STUDY' || s.sessionType === 'SPACED_REVIEW'),
+    )
     .slice(0, 6);
 
   if (!activeSession) {
@@ -155,7 +352,11 @@ export function FocusPlayer({
               return (
                 <button
                   key={s.id}
-                  onClick={() => onSelectSession(s)}
+                  onClick={() => {
+                    resetTimer('FOCUS', completedBlocks);
+                    setMode('FOCUS');
+                    onSelectSession(s);
+                  }}
                   className="flex w-full items-center justify-between rounded-xl border border-stone-200 bg-white p-4 text-left transition hover:border-teal-400 hover:shadow-xs cursor-pointer"
                 >
                   <div>
@@ -187,34 +388,58 @@ export function FocusPlayer({
     (m) => m.lessonId === activeSession.lessonId && m.status !== 'SKIPPED_BY_WEIGHT',
   );
 
-  // Compute PQRST phase progress
-  const elapsed = Math.max(0, totalSeconds - secondsLeft);
-  const progress = Math.min(1, totalSeconds > 0 ? elapsed / totalSeconds : 0);
-  const phaseIndex = progress < 0.2 ? 0 : progress < 0.7 ? 1 : 2;
-  const currentPhase = PQRST_PHASES[phaseIndex];
-
-  const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
-  const secs = String(secondsLeft % 60).padStart(2, '0');
-
   const isMandatoryLongBreak = completedBlocks > 0 && completedBlocks % 4 === 0;
-  const parsedScore = recallScore.trim() === '' ? null : Math.max(0, Math.min(100, Number(recallScore)));
+  const parsedScore =
+    recallScore.trim() === ''
+      ? null
+      : Math.max(0, Math.min(100, Number(recallScore)));
   const canConfirmGate = parsedScore !== null || feynman !== null;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 py-2 animate-fade-in">
       {/* Minimal Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <button
-          onClick={onExit}
+          onClick={() => {
+            targetEndTimeRef.current = null;
+            setIsRunning(false);
+            onExit();
+          }}
           className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-stone-600 transition hover:bg-stone-200/70 cursor-pointer"
         >
           <ArrowLeft className="h-4 w-4" />
           <span>Vissza</span>
         </button>
 
-        <div className="flex items-center gap-2 text-xs font-semibold text-stone-500">
+        <div className="flex items-center gap-3 text-xs font-semibold text-stone-500">
+          <button
+            id="btn-toggle-chime"
+            type="button"
+            onClick={toggleSound}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+              soundEnabled
+                ? 'border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                : 'border-stone-200 bg-white text-stone-500 hover:bg-stone-50'
+            }`}
+            title={
+              soundEnabled
+                ? 'Fázisváltási hangjelzés bekapcsolva'
+                : 'Fázisváltási hangjelzés kikapcsolva'
+            }
+          >
+            {soundEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" />
+            )}
+            <span className="hidden sm:inline">
+              {soundEnabled ? 'Hang be' : 'Hang ki'}
+            </span>
+          </button>
+
           <span>
-            Befejezett blokkok: <strong className="text-stone-900">{completedBlocks}</strong>
+            Befejezett blokkok:{' '}
+            <strong className="text-stone-900">{completedBlocks}</strong>
           </span>
           {isMandatoryLongBreak && (
             <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-800">
@@ -223,6 +448,14 @@ export function FocusPlayer({
           )}
         </div>
       </div>
+
+      {/* Phase Transition Banner */}
+      {phaseBanner && (
+        <div className="animate-fade-in flex items-center justify-center gap-2 rounded-2xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs font-bold text-teal-900 shadow-xs">
+          <Volume2 className="h-4 w-4 text-teal-700" />
+          <span>{phaseBanner}</span>
+        </div>
+      )}
 
       {/* Main Focus Card */}
       <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-xs sm:p-10">
@@ -240,7 +473,7 @@ export function FocusPlayer({
           {/* Timer mode pills */}
           <div className="mt-5 inline-flex rounded-full border border-stone-200 bg-stone-50 p-1">
             <button
-              onClick={() => setMode('FOCUS')}
+              onClick={() => switchMode('FOCUS')}
               className={`rounded-full px-3.5 py-1 text-xs font-semibold transition cursor-pointer ${
                 mode === 'FOCUS'
                   ? 'bg-white text-stone-900 shadow-xs'
@@ -250,14 +483,16 @@ export function FocusPlayer({
               Fókusz ({focusMinutes} p)
             </button>
             <button
-              onClick={() => setMode('BREAK')}
+              onClick={() => switchMode('BREAK')}
               className={`rounded-full px-3.5 py-1 text-xs font-semibold transition cursor-pointer ${
                 mode === 'BREAK'
                   ? 'bg-white text-stone-900 shadow-xs'
                   : 'text-stone-500 hover:text-stone-800'
               }`}
             >
-              {isMandatoryLongBreak ? `Hosszú szünet (${longBreak} p)` : `Szünet (${shortBreak} p)`}
+              {isMandatoryLongBreak
+                ? `Hosszú szünet (${longBreak} p)`
+                : `Szünet (${shortBreak} p)`}
             </button>
           </div>
 
@@ -269,7 +504,7 @@ export function FocusPlayer({
           {/* Controls */}
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
-              onClick={() => setIsRunning((r) => !r)}
+              onClick={toggleRunning}
               className="inline-flex items-center gap-2 rounded-2xl bg-teal-700 px-7 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-teal-800 cursor-pointer"
             >
               {isRunning ? (
@@ -284,16 +519,9 @@ export function FocusPlayer({
             </button>
 
             <button
-              onClick={() => {
-                setIsRunning(false);
-                setSecondsLeft(
-                  mode === 'FOCUS'
-                    ? focusMinutes * 60
-                    : (isMandatoryLongBreak ? longBreak : shortBreak) * 60,
-                );
-              }}
+              onClick={() => resetTimer()}
               className="inline-flex items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm font-semibold text-stone-700 transition hover:bg-stone-50 cursor-pointer"
-              title="Alaphelyzetbe állítás"
+              title="Alaphelyzetbe állítás (R)"
             >
               <RotateCcw className="h-4 w-4" />
             </button>
@@ -301,6 +529,7 @@ export function FocusPlayer({
             <button
               id="btn-finish-session-gate"
               onClick={() => {
+                targetEndTimeRef.current = null;
                 setIsRunning(false);
                 setShowGate(true);
               }}
@@ -310,11 +539,16 @@ export function FocusPlayer({
               Blokk lezárása
             </button>
           </div>
+
+          <p className="mt-3 text-[11px] text-stone-400">
+            Gyorsbillentyűk: <kbd className="rounded border border-stone-200 bg-stone-50 px-1.5 py-0.5 font-mono text-[10px]">Space</kbd> indítás/szünet •{' '}
+            <kbd className="rounded border border-stone-200 bg-stone-50 px-1.5 py-0.5 font-mono text-[10px]">R</kbd> alaphelyzet
+          </p>
         </div>
 
         {/* PQRST Phase Bar */}
         {mode === 'FOCUS' && (
-          <div className="mt-10 space-y-3 border-t border-stone-100 pt-6">
+          <div className="mt-8 space-y-3 border-t border-stone-100 pt-6">
             <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-stone-100">
               <div
                 className={`h-full transition-all ${phaseIndex >= 0 ? 'bg-sky-500' : 'bg-stone-200'}`}
@@ -368,7 +602,8 @@ export function FocusPlayer({
                       {MATERIAL_LABELS[m.type]}
                     </p>
                     <p className="truncate text-[11px] text-stone-500">
-                      {m.resourceLinkOrNote || (m.status === 'READY' ? 'Kész' : 'Még nincs csatolva')}
+                      {m.resourceLinkOrNote ||
+                        (m.status === 'READY' ? 'Kész' : 'Még nincs csatolva')}
                     </p>
                   </div>
                 </div>
