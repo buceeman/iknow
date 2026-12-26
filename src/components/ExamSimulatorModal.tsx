@@ -63,6 +63,12 @@ export function ExamSimulatorModal({
     return () => window.clearInterval(id);
   }, [isRunning]);
 
+  const stopAndResetTimer = (minutes = durationMinutes) => {
+    targetEndTimeRef.current = null;
+    setIsRunning(false);
+    setSecondsLeft(minutes * 60);
+  };
+
   const drawRandomLesson = () => {
     if (pool.length === 0) return;
     const candidates =
@@ -72,29 +78,26 @@ export function ExamSimulatorModal({
     const chosen = candidates[Math.floor(Math.random() * candidates.length)];
     setDrawnLesson(chosen);
     setRatedFeedback(null);
-    targetEndTimeRef.current = null;
-    setIsRunning(false);
-    setSecondsLeft(durationMinutes * 60);
+    stopAndResetTimer(durationMinutes);
   };
 
   const toggleTimer = () => {
     if (!drawnLesson) return;
-    setIsRunning((running) => {
-      if (running) {
-        if (targetEndTimeRef.current !== null) {
-          setSecondsLeft(
-            Math.max(0, Math.ceil((targetEndTimeRef.current - Date.now()) / 1000)),
-          );
-          targetEndTimeRef.current = null;
-        }
-        return false;
+    if (isRunning) {
+      if (targetEndTimeRef.current !== null) {
+        setSecondsLeft(
+          Math.max(0, Math.ceil((targetEndTimeRef.current - Date.now()) / 1000)),
+        );
+        targetEndTimeRef.current = null;
       }
-      unlockAudio();
-      const base = secondsLeft > 0 ? secondsLeft : durationMinutes * 60;
-      if (secondsLeft <= 0) setSecondsLeft(base);
-      targetEndTimeRef.current = Date.now() + base * 1000;
-      return true;
-    });
+      setIsRunning(false);
+      return;
+    }
+    unlockAudio();
+    const base = secondsLeft > 0 ? secondsLeft : durationMinutes * 60;
+    if (secondsLeft <= 0) setSecondsLeft(base);
+    targetEndTimeRef.current = Date.now() + base * 1000;
+    setIsRunning(true);
   };
 
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
@@ -135,6 +138,7 @@ export function ExamSimulatorModal({
             onChange={(e) => {
               setSubjectFilter(e.target.value);
               setDrawnLesson(null);
+              stopAndResetTimer(durationMinutes);
             }}
             className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-800 sm:col-span-2"
           >
@@ -151,6 +155,7 @@ export function ExamSimulatorModal({
             onClick={() => {
               setOnlyCore((v) => !v);
               setDrawnLesson(null);
+              stopAndResetTimer(durationMinutes);
             }}
             className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
               onlyCore

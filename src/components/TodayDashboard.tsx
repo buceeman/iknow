@@ -304,7 +304,7 @@ export function TodayDashboard({
             </p>
           ) : (
             <p className="mt-3 text-xs text-stone-500">
-              Heti arány rendben ({balance.prepCount} prep / {balance.studyCount} tanulási blokk).
+              14 napos arány rendben ({balance.prepCount} prep / {balance.studyCount} tanulási blokk).
             </p>
           )}
         </div>

@@ -447,6 +447,51 @@ export function runDynamicReplan(
 }
 
 /**
+ * Shared Active Recall Gate / Spaced Repetition transition helper.
+ * Used by both Focus Session completion and the Exam Simulator (Tételhúzó).
+ */
+export function applyLessonRating(
+  lesson: Lesson,
+  payload: { recallScore: number | null; feynmanRating: FeynmanRating | null },
+  todayIso = toISODate(new Date()),
+): Lesson {
+  const { recallScore, feynmanRating } = payload;
+  const isConfused =
+    feynmanRating === 'CONFUSED' || (recallScore !== null && recallScore < 60);
+  const isClear =
+    feynmanRating === 'CLEAR' || (recallScore !== null && recallScore >= 80);
+
+  if (isConfused) {
+    return {
+      ...lesson,
+      status: 'NEEDS_REVIEW',
+      repetitionStage: Math.max(1, lesson.repetitionStage),
+      nextReviewDate: addDays(todayIso, 1),
+    };
+  }
+
+  if (isClear) {
+    const nextStage = Math.min(3, lesson.repetitionStage + 1);
+    const intervalDays = REPETITION_INTERVALS[nextStage] ?? 7;
+    return {
+      ...lesson,
+      status: nextStage >= 3 ? 'MASTERED' : 'PROCESSED',
+      repetitionStage: nextStage,
+      nextReviewDate: addDays(todayIso, intervalDays),
+    };
+  }
+
+  // PARTIAL / 60-79%
+  const nextStage = Math.max(1, lesson.repetitionStage);
+  return {
+    ...lesson,
+    status: 'PROCESSED',
+    repetitionStage: nextStage,
+    nextReviewDate: addDays(todayIso, 1),
+  };
+}
+
+/**
  * Active Recall Gate: updates lesson status, repetitionStage, and nextReviewDate
  * strictly enforcing the spaced repetition (+1, +3, +7 days) intervals.
  */
@@ -485,40 +530,7 @@ export function applySessionCompletion(
       return lesson;
     }
 
-    const { recallScore, feynmanRating } = payload;
-    const isConfused =
-      feynmanRating === 'CONFUSED' || (recallScore !== null && recallScore < 60);
-    const isClear =
-      feynmanRating === 'CLEAR' || (recallScore !== null && recallScore >= 80);
-
-    if (isConfused) {
-      return {
-        ...lesson,
-        status: 'NEEDS_REVIEW',
-        repetitionStage: Math.max(1, lesson.repetitionStage),
-        nextReviewDate: addDays(todayIso, 1),
-      };
-    }
-
-    if (isClear) {
-      const nextStage = Math.min(3, lesson.repetitionStage + 1);
-      const intervalDays = REPETITION_INTERVALS[nextStage] ?? 7;
-      return {
-        ...lesson,
-        status: nextStage >= 3 ? 'MASTERED' : 'PROCESSED',
-        repetitionStage: nextStage,
-        nextReviewDate: addDays(todayIso, intervalDays),
-      };
-    }
-
-    // PARTIAL / 60-79%
-    const nextStage = Math.max(1, lesson.repetitionStage);
-    return {
-      ...lesson,
-      status: 'PROCESSED',
-      repetitionStage: nextStage,
-      nextReviewDate: addDays(todayIso, 1),
-    };
+    return applyLessonRating(lesson, payload, todayIso);
   });
 
   return {

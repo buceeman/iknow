@@ -20,9 +20,8 @@ import type {
   SyncStatus,
 } from './types/models';
 import { createSeedState } from './data/seed';
-import { REPETITION_INTERVALS } from './lib/constants';
-import { addDays, generateId, toISODate } from './lib/dateUtils';
-import { applySessionCompletion, runDynamicReplan } from './lib/scheduler';
+import { generateId, toISODate } from './lib/dateUtils';
+import { applyLessonRating, applySessionCompletion, runDynamicReplan } from './lib/scheduler';
 import {
   loadAppState,
   loadGistCredentials,
@@ -214,33 +213,11 @@ export function App() {
     updateState((prev) => ({
       ...prev,
       updatedAt: new Date().toISOString(),
-      lessons: prev.lessons.map((lesson) => {
-        if (lesson.id !== lessonId) return lesson;
-        if (rating === 'CONFUSED') {
-          return {
-            ...lesson,
-            status: 'NEEDS_REVIEW',
-            repetitionStage: Math.max(1, lesson.repetitionStage),
-            nextReviewDate: addDays(todayIso, 1),
-          };
-        }
-        if (rating === 'CLEAR') {
-          const nextStage = Math.min(3, lesson.repetitionStage + 1);
-          const intervalDays = REPETITION_INTERVALS[nextStage] ?? 7;
-          return {
-            ...lesson,
-            status: nextStage >= 3 ? 'MASTERED' : 'PROCESSED',
-            repetitionStage: nextStage,
-            nextReviewDate: addDays(todayIso, intervalDays),
-          };
-        }
-        return {
-          ...lesson,
-          status: 'PROCESSED',
-          repetitionStage: Math.max(1, lesson.repetitionStage),
-          nextReviewDate: addDays(todayIso, 1),
-        };
-      }),
+      lessons: prev.lessons.map((lesson) =>
+        lesson.id === lessonId
+          ? applyLessonRating(lesson, { recallScore: null, feynmanRating: rating }, todayIso)
+          : lesson,
+      ),
     }));
     showToast('Vizsgaszimuláció eredménye mentve — ismétlés frissítve.');
   };

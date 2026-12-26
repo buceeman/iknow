@@ -122,7 +122,16 @@ export function FocusPlayer({
   const focusTotalSeconds = focusMinutes * 60;
 
   const [mode, setMode] = useState<'FOCUS' | 'BREAK'>('FOCUS');
-  const [completedBlocks, setCompletedBlocks] = useState(0);
+  const [completedBlocks, setCompletedBlocks] = useState(() => {
+    const today = new Date();
+    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    return state.sessions.filter(
+      (s) =>
+        s.date === todayIso &&
+        s.status === 'COMPLETED' &&
+        (s.sessionType === 'DEEP_STUDY' || s.sessionType === 'SPACED_REVIEW'),
+    ).length;
+  });
   const [secondsLeft, setSecondsLeft] = useState(focusTotalSeconds);
   const [isRunning, setIsRunning] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => loadSoundPreference());
@@ -168,31 +177,30 @@ export function FocusPlayer({
   );
 
   const toggleRunning = useCallback(() => {
-    setIsRunning((currentlyRunning) => {
-      if (currentlyRunning) {
-        // Pause: lock exact remaining seconds from targetEndTime
-        if (targetEndTimeRef.current !== null) {
-          const remaining = Math.max(
-            0,
-            Math.ceil((targetEndTimeRef.current - Date.now()) / 1000),
-          );
-          setSecondsLeft(remaining);
-          targetEndTimeRef.current = null;
-        }
-        return false;
+    if (isRunning) {
+      // Pause: lock exact remaining seconds from targetEndTime (outside updater for Strict Mode safety)
+      if (targetEndTimeRef.current !== null) {
+        const remaining = Math.max(
+          0,
+          Math.ceil((targetEndTimeRef.current - Date.now()) / 1000),
+        );
+        setSecondsLeft(remaining);
+        targetEndTimeRef.current = null;
       }
+      setIsRunning(false);
+      return;
+    }
 
-      // Start / resume
-      unlockAudio();
-      const baseSeconds = secondsLeft > 0 ? secondsLeft : totalSeconds;
-      if (secondsLeft <= 0) {
-        setSecondsLeft(baseSeconds);
-        lastPhaseRef.current = 0;
-      }
-      targetEndTimeRef.current = Date.now() + baseSeconds * 1000;
-      return true;
-    });
-  }, [secondsLeft, totalSeconds]);
+    // Start / resume
+    unlockAudio();
+    const baseSeconds = secondsLeft > 0 ? secondsLeft : totalSeconds;
+    if (secondsLeft <= 0) {
+      setSecondsLeft(baseSeconds);
+      lastPhaseRef.current = 0;
+    }
+    targetEndTimeRef.current = Date.now() + baseSeconds * 1000;
+    setIsRunning(true);
+  }, [isRunning, secondsLeft, totalSeconds]);
 
   const toggleSound = useCallback(() => {
     setSoundEnabled((prev) => {
