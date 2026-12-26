@@ -36,7 +36,7 @@ import {
   WEIGHT_LABELS,
 } from '../lib/constants';
 import { addDays, formatShortDate, generateId } from '../lib/dateUtils';
-import { computeSubjectReadiness } from '../lib/scheduler';
+import { computeSubjectReadiness, getCompletedDeepStudyCount } from '../lib/scheduler';
 import { buildExplanationPdfPrompt, copyTextToClipboard } from '../lib/promptGenerator';
 import { SubjectEditModal } from './SubjectEditModal';
 import { LessonHistoryModal } from './LessonHistoryModal';
@@ -340,8 +340,15 @@ export function CurriculumMatrix({
                             {lesson.title}
                           </span>
                           <span className="text-[11px] text-stone-400">
-                            {lesson.estimatedBlocks} Pomodoro blokk
+                            {lesson.estimatedBlocks > 1
+                              ? `${getCompletedDeepStudyCount(state.sessions, lesson.id)}/${lesson.estimatedBlocks} blokk kész`
+                              : `${lesson.estimatedBlocks} Pomodoro blokk`}
                           </span>
+                          {lesson.progressBookmark?.trim() && (
+                            <span className="truncate max-w-[260px] text-[10px] font-medium text-teal-700">
+                              Könyvjelző: {lesson.progressBookmark}
+                            </span>
+                          )}
                         </div>
                       </td>
 

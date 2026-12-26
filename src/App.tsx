@@ -329,7 +329,12 @@ export function App() {
   const handleUpdateLessonNotes = useCallback(
     (
       lessonId: string,
-      patch: { feynmanNotes?: string; cornellCues?: string; cornellSummary?: string },
+      patch: {
+        feynmanNotes?: string;
+        cornellCues?: string;
+        cornellSummary?: string;
+        progressBookmark?: string;
+      },
     ) => {
       updateState((prev) => ({
         ...prev,

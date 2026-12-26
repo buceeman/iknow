@@ -58,6 +58,7 @@ export interface Lesson {
   feynmanNotes?: string;
   cornellCues?: string;
   cornellSummary?: string;
+  progressBookmark?: string;
   reviewHistory?: ReviewHistoryEntry[];
 }
 

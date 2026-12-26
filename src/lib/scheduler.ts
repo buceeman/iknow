@@ -109,6 +109,21 @@ export function computeSubjectReadiness(lessons: Lesson[], subjectId: string): n
   return Math.round((weightedEarned / weightedTotal) * 100);
 }
 
+/**
+ * Counts how many DEEP_STUDY sessions have been completed for a given lesson.
+ */
+export function getCompletedDeepStudyCount(
+  sessions: StudySession[],
+  lessonId: string,
+): number {
+  return sessions.filter(
+    (s) =>
+      s.lessonId === lessonId &&
+      s.sessionType === 'DEEP_STUDY' &&
+      s.status === 'COMPLETED',
+  ).length;
+}
+
 interface PendingTask {
   lesson: Lesson;
   subject: Subject;
@@ -231,8 +246,11 @@ export function runDynamicReplan(
 
     const basePriority = getPriorityScore(lesson, subject, todayIso);
 
+    const completedDeep = getCompletedDeepStudyCount(keptSessions, lesson.id);
+    const remainingDeep = Math.max(0, Math.max(1, lesson.estimatedBlocks) - completedDeep);
+
     if (lesson.status === 'NOT_STARTED') {
-      // Short PREP block first, then DEEP_STUDY blocks
+      // Short PREP block first, then remaining DEEP_STUDY blocks
       tasks.push({
         lesson,
         subject,
@@ -243,7 +261,7 @@ export function runDynamicReplan(
         isLight: false,
       });
 
-      for (let b = 0; b < Math.max(1, lesson.estimatedBlocks); b++) {
+      for (let b = 0; b < Math.max(1, remainingDeep); b++) {
         tasks.push({
           lesson,
           subject,
@@ -255,14 +273,14 @@ export function runDynamicReplan(
         });
       }
     } else if (lesson.status === 'PREPARED') {
-      // Optional Audio Prime if audio exists and lesson is high/medium
+      // Optional Audio Prime if audio exists and lesson is high/medium and not started yet
       const hasAudio = state.materials.some(
         (m) =>
           m.lessonId === lesson.id &&
           m.type === 'AUDIO_OVERVIEW' &&
           m.status === 'READY',
       );
-      if (hasAudio && lesson.weight !== 'LOW_SUPPLEMENT') {
+      if (hasAudio && lesson.weight !== 'LOW_SUPPLEMENT' && completedDeep === 0) {
         tasks.push({
           lesson,
           subject,
@@ -273,7 +291,7 @@ export function runDynamicReplan(
           isLight: true,
         });
       }
-      for (let b = 0; b < Math.max(1, lesson.estimatedBlocks); b++) {
+      for (let b = 0; b < Math.max(1, remainingDeep); b++) {
         tasks.push({
           lesson,
           subject,
@@ -462,6 +480,14 @@ export function applyLessonRating(
   const isClear =
     feynmanRating === 'CLEAR' || (recallScore !== null && recallScore >= 80);
 
+  // Guardrail #4: prevent advancing Spaced Repetition stage multiple times on the same day
+  const alreadyAdvancedToday = (lesson.reviewHistory ?? []).some(
+    (entry) =>
+      entry.date === todayIso &&
+      (entry.feynmanRating === 'CLEAR' ||
+        (entry.recallScore !== null && entry.recallScore >= 80)),
+  );
+
   const reviewHistory = [
     ...(lesson.reviewHistory ?? []),
     { date: todayIso, recallScore, feynmanRating, source },
@@ -478,6 +504,17 @@ export function applyLessonRating(
   }
 
   if (isClear) {
+    if (alreadyAdvancedToday && lesson.repetitionStage >= 1) {
+      const currentInterval = REPETITION_INTERVALS[lesson.repetitionStage] ?? 1;
+      return {
+        ...lesson,
+        status: lesson.repetitionStage >= 3 ? 'MASTERED' : 'PROCESSED',
+        repetitionStage: lesson.repetitionStage,
+        nextReviewDate: lesson.nextReviewDate ?? addDays(todayIso, currentInterval),
+        reviewHistory,
+      };
+    }
+
     const nextStage = Math.min(3, lesson.repetitionStage + 1);
     const intervalDays = REPETITION_INTERVALS[nextStage] ?? 7;
     return {
@@ -502,7 +539,7 @@ export function applyLessonRating(
 
 /**
  * Active Recall Gate: updates lesson status, repetitionStage, and nextReviewDate
- * strictly enforcing the spaced repetition (+1, +3, +7 days) intervals.
+ * strictly enforcing multi-block completion and spaced repetition (+1, +3, +7 days) intervals.
  */
 export function applySessionCompletion(
   state: AppState,
@@ -537,6 +574,35 @@ export function applySessionCompletion(
     if (session.sessionType === 'AUDIO_PRIME') {
       // Guardrail #3: Audio alone never marks a lesson as PROCESSED!
       return lesson;
+    }
+
+    // Multi-block DEEP_STUDY guard: keep lesson PREPARED until all estimatedBlocks are finished
+    // (CONFUSED / <60% still flags NEEDS_REVIEW immediately so weak spots surface right away)
+    const isConfusedRating =
+      payload.feynmanRating === 'CONFUSED' ||
+      (payload.recallScore !== null && payload.recallScore < 60);
+    if (
+      !isConfusedRating &&
+      session.sessionType === 'DEEP_STUDY' &&
+      (lesson.status === 'NOT_STARTED' || lesson.status === 'PREPARED') &&
+      lesson.estimatedBlocks > 1
+    ) {
+      const completedDeep = getCompletedDeepStudyCount(updatedSessions, lesson.id);
+      if (completedDeep < lesson.estimatedBlocks) {
+        return {
+          ...lesson,
+          status: 'PREPARED',
+          reviewHistory: [
+            ...(lesson.reviewHistory ?? []),
+            {
+              date: todayIso,
+              recallScore: payload.recallScore,
+              feynmanRating: payload.feynmanRating,
+              source: 'FOCUS',
+            },
+          ],
+        };
+      }
     }
 
     return applyLessonRating(lesson, payload, todayIso);

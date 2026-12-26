@@ -480,14 +480,27 @@ describe('applySessionCompletion (Active Recall Gate & Spaced Repetition)', () =
     expect(lesson.nextReviewDate).toBe(addDays(TODAY, 1));
   });
 
-  it('advances spaced repetition stages (+1, +3, +7) on CLEAR / >= 80%', () => {
+  it('advances spaced repetition stages (+1, +3, +7) across separate days on CLEAR / >= 80%', () => {
     let state = createBaseState({
+      lessons: [
+        {
+          id: 'les-single',
+          subjectId: 'sub-a',
+          orderIndex: 1,
+          title: 'Single block lesson',
+          weight: 'HIGH_CORE',
+          estimatedBlocks: 1,
+          status: 'PREPARED',
+          repetitionStage: 0,
+          nextReviewDate: null,
+        },
+      ],
       sessions: [
         {
           id: 's1',
           date: TODAY,
           orderInDay: 1,
-          lessonId: 'les-core',
+          lessonId: 'les-single',
           sessionType: 'DEEP_STUDY',
           status: 'PLANNED',
           recallScore: null,
@@ -496,24 +509,25 @@ describe('applySessionCompletion (Active Recall Gate & Spaced Repetition)', () =
       ],
     });
 
-    // Stage 0 -> 1 (+1 day)
+    // Day 0: Stage 0 -> 1 (+1 day)
     state = applySessionCompletion(
       state,
       's1',
       { recallScore: 85, feynmanRating: 'CLEAR' },
       TODAY,
     );
-    let lesson = state.lessons.find((l) => l.id === 'les-core')!;
+    let lesson = state.lessons.find((l) => l.id === 'les-single')!;
     expect(lesson.repetitionStage).toBe(1);
     expect(lesson.status).toBe('PROCESSED');
     expect(lesson.nextReviewDate).toBe(addDays(TODAY, 1));
 
-    // Stage 1 -> 2 (+3 days)
+    // Day +1: Stage 1 -> 2 (+3 days)
+    const day1 = addDays(TODAY, 1);
     state.sessions.push({
       id: 's2',
-      date: TODAY,
-      orderInDay: 2,
-      lessonId: 'les-core',
+      date: day1,
+      orderInDay: 1,
+      lessonId: 'les-single',
       sessionType: 'SPACED_REVIEW',
       status: 'PLANNED',
       recallScore: null,
@@ -523,19 +537,20 @@ describe('applySessionCompletion (Active Recall Gate & Spaced Repetition)', () =
       state,
       's2',
       { recallScore: 90, feynmanRating: null },
-      TODAY,
+      day1,
     );
-    lesson = state.lessons.find((l) => l.id === 'les-core')!;
+    lesson = state.lessons.find((l) => l.id === 'les-single')!;
     expect(lesson.repetitionStage).toBe(2);
     expect(lesson.status).toBe('PROCESSED');
-    expect(lesson.nextReviewDate).toBe(addDays(TODAY, 3));
+    expect(lesson.nextReviewDate).toBe(addDays(day1, 3));
 
-    // Stage 2 -> 3 (+7 days, MASTERED)
+    // Day +4: Stage 2 -> 3 (+7 days, MASTERED)
+    const day4 = addDays(day1, 3);
     state.sessions.push({
       id: 's3',
-      date: TODAY,
-      orderInDay: 3,
-      lessonId: 'les-core',
+      date: day4,
+      orderInDay: 1,
+      lessonId: 'les-single',
       sessionType: 'SPACED_REVIEW',
       status: 'PLANNED',
       recallScore: null,
@@ -545,11 +560,113 @@ describe('applySessionCompletion (Active Recall Gate & Spaced Repetition)', () =
       state,
       's3',
       { recallScore: null, feynmanRating: 'CLEAR' },
-      TODAY,
+      day4,
     );
-    lesson = state.lessons.find((l) => l.id === 'les-core')!;
+    lesson = state.lessons.find((l) => l.id === 'les-single')!;
     expect(lesson.repetitionStage).toBe(3);
     expect(lesson.status).toBe('MASTERED');
-    expect(lesson.nextReviewDate).toBe(addDays(TODAY, 7));
+    expect(lesson.nextReviewDate).toBe(addDays(day4, 7));
+  });
+
+  it('prevents advancing Spaced Repetition stage more than once on the same day', () => {
+    let state = createBaseState({
+      lessons: [
+        {
+          id: 'les-single',
+          subjectId: 'sub-a',
+          orderIndex: 1,
+          title: 'Single block lesson',
+          weight: 'HIGH_CORE',
+          estimatedBlocks: 1,
+          status: 'PREPARED',
+          repetitionStage: 0,
+          nextReviewDate: null,
+        },
+      ],
+      sessions: [
+        {
+          id: 's1',
+          date: TODAY,
+          orderInDay: 1,
+          lessonId: 'les-single',
+          sessionType: 'DEEP_STUDY',
+          status: 'PLANNED',
+          recallScore: null,
+          feynmanRating: null,
+        },
+        {
+          id: 's2',
+          date: TODAY,
+          orderInDay: 2,
+          lessonId: 'les-single',
+          sessionType: 'SPACED_REVIEW',
+          status: 'PLANNED',
+          recallScore: null,
+          feynmanRating: null,
+        },
+      ],
+    });
+
+    state = applySessionCompletion(state, 's1', { recallScore: 90, feynmanRating: 'CLEAR' }, TODAY);
+    state = applySessionCompletion(state, 's2', { recallScore: 95, feynmanRating: 'CLEAR' }, TODAY);
+
+    const lesson = state.lessons.find((l) => l.id === 'les-single')!;
+    expect(lesson.repetitionStage).toBe(1);
+    expect(lesson.status).toBe('PROCESSED');
+    expect(lesson.reviewHistory).toHaveLength(2);
+  });
+
+  it('keeps multi-block lesson PREPARED until all estimatedBlocks finish and replans only remaining blocks', () => {
+    let state = createBaseState({
+      lessons: [
+        {
+          id: 'les-4',
+          subjectId: 'sub-a',
+          orderIndex: 1,
+          title: 'Szociológia I. (35 oldal)',
+          weight: 'HIGH_CORE',
+          estimatedBlocks: 4,
+          status: 'PREPARED',
+          repetitionStage: 0,
+          nextReviewDate: null,
+        },
+      ],
+      sessions: [
+        {
+          id: 'd1',
+          date: TODAY,
+          orderInDay: 1,
+          lessonId: 'les-4',
+          sessionType: 'DEEP_STUDY',
+          status: 'PLANNED',
+          recallScore: null,
+          feynmanRating: null,
+        },
+      ],
+    });
+
+    // Finish 1 of 4 DEEP_STUDY blocks with CLEAR
+    state = applySessionCompletion(
+      state,
+      'd1',
+      { recallScore: 88, feynmanRating: 'CLEAR' },
+      TODAY,
+    );
+
+    const lesson = state.lessons.find((l) => l.id === 'les-4')!;
+    expect(lesson.status).toBe('PREPARED');
+    expect(lesson.repetitionStage).toBe(0);
+    expect(lesson.nextReviewDate).toBeNull();
+    expect(lesson.reviewHistory).toHaveLength(1);
+
+    // Dynamic Replan should schedule ONLY the remaining 3 DEEP_STUDY blocks
+    const { sessions } = runDynamicReplan(state, {
+      todayIso: TODAY,
+      now: new Date(2026, 11, 26, 12, 0, 0),
+    });
+    const plannedRemaining = sessions.filter(
+      (s) => s.lessonId === 'les-4' && s.sessionType === 'DEEP_STUDY' && s.status === 'PLANNED',
+    );
+    expect(plannedRemaining).toHaveLength(3);
   });
 });

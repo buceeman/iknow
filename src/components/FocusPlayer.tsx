@@ -30,6 +30,7 @@ import {
   playPhaseChime,
   unlockAudio,
 } from '../lib/audioChime';
+import { getCompletedDeepStudyCount } from '../lib/scheduler';
 
 interface FocusPlayerProps {
   state: AppState;
@@ -42,7 +43,12 @@ interface FocusPlayerProps {
   ) => void;
   onUpdateLessonNotes: (
     lessonId: string,
-    patch: { feynmanNotes?: string; cornellCues?: string; cornellSummary?: string },
+    patch: {
+      feynmanNotes?: string;
+      cornellCues?: string;
+      cornellSummary?: string;
+      progressBookmark?: string;
+    },
   ) => void;
   onSelectSession: (session: StudySession) => void;
 }
@@ -524,6 +530,17 @@ export function FocusPlayer({
           <h1 className="mt-1 text-xl font-extrabold text-stone-900 sm:text-2xl">
             {lesson?.title}
           </h1>
+          {lesson &&
+            activeSession.sessionType === 'DEEP_STUDY' &&
+            lesson.estimatedBlocks > 1 && (
+              <p className="mt-1.5 inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-3 py-0.5 font-mono text-xs font-bold text-teal-800 tabular-nums">
+                {Math.min(
+                  lesson.estimatedBlocks,
+                  getCompletedDeepStudyCount(state.sessions, lesson.id) + 1,
+                )}
+                /{lesson.estimatedBlocks}. feldolgozó blokk
+              </p>
+            )}
 
           {/* Timer mode pills */}
           <div className="mt-5 inline-flex rounded-full border border-stone-200 bg-stone-50 p-1">
@@ -750,6 +767,25 @@ export function FocusPlayer({
               }
               placeholder="Ha egy 12 évesnek kellene elmagyaráznod 3 mondatban, mi lenne a lényeg?"
               className="w-full resize-y rounded-xl border border-stone-200 bg-teal-50/30 px-3.5 py-2 text-sm leading-relaxed text-stone-900 placeholder:text-stone-400 focus:border-teal-600 focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1 border-t border-stone-100 pt-3">
+            <label
+              htmlFor="lesson-progress-bookmark"
+              className="block text-[11px] font-bold uppercase tracking-wider text-teal-700"
+            >
+              Hol tartasz a PDF-ben? (Könyvjelző a következő blokkhoz)
+            </label>
+            <input
+              id="lesson-progress-bookmark"
+              type="text"
+              value={lesson.progressBookmark ?? ''}
+              onChange={(e) =>
+                onUpdateLessonNotes(lesson.id, { progressBookmark: e.target.value })
+              }
+              placeholder="pl. 2. blokk kész — következő: 3. blokk (13. oldal)"
+              className="w-full rounded-xl border border-teal-200 bg-teal-50/30 px-3.5 py-2 text-xs text-stone-900 placeholder:text-stone-400 focus:border-teal-600 focus:bg-white focus:outline-none"
             />
           </div>
         </div>

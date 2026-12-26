@@ -24,7 +24,11 @@ import {
   formatHungarianDate,
   formatShortDate,
 } from '../lib/dateUtils';
-import { computePrepStudyBalance, computeSubjectReadiness } from '../lib/scheduler';
+import {
+  computePrepStudyBalance,
+  computeSubjectReadiness,
+  getCompletedDeepStudyCount,
+} from '../lib/scheduler';
 import { CapacityChart } from './CapacityChart';
 
 interface TodayDashboardProps {
@@ -401,6 +405,17 @@ export function TodayDashboard({
                                 >
                                   {WEIGHT_SHORT[lesson.weight]}
                                 </span>
+                                {session.sessionType === 'DEEP_STUDY' &&
+                                  lesson.estimatedBlocks > 1 && (
+                                    <span className="rounded-md border border-stone-200 bg-stone-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-stone-700 tabular-nums">
+                                      {Math.min(
+                                        lesson.estimatedBlocks,
+                                        getCompletedDeepStudyCount(state.sessions, lesson.id) +
+                                          (isDone ? 0 : 1),
+                                      )}
+                                      /{lesson.estimatedBlocks} blokk
+                                    </span>
+                                  )}
                                 {isDone && session.recallScore !== null && (
                                   <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-800">
                                     Kvíz: {session.recallScore}%
@@ -416,6 +431,11 @@ export function TodayDashboard({
                               >
                                 {lesson.title}
                               </p>
+                              {lesson.progressBookmark?.trim() && !isDone && (
+                                <p className="truncate text-[11px] font-medium text-teal-700">
+                                  Könyvjelző: {lesson.progressBookmark}
+                                </p>
+                              )}
                             </div>
 
                             <div className="flex shrink-0 items-center gap-2">
