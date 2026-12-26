@@ -20,7 +20,8 @@ import type {
   SyncStatus,
 } from './types/models';
 import { createSeedState } from './data/seed';
-import { generateId, toISODate } from './lib/dateUtils';
+import { REPETITION_INTERVALS } from './lib/constants';
+import { addDays, generateId, toISODate } from './lib/dateUtils';
 import { applySessionCompletion, runDynamicReplan } from './lib/scheduler';
 import {
   loadAppState,
@@ -36,6 +37,7 @@ import { FocusPlayer } from './components/FocusPlayer';
 import { ScheduleSettings } from './components/ScheduleSettings';
 import { GuidedLessonModal } from './components/GuidedLessonModal';
 import { BulkImportModal } from './components/BulkImportModal';
+import { ExamSimulatorModal } from './components/ExamSimulatorModal';
 
 const NAV_ITEMS: Array<{ id: AppView; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: 'Napi Irányítópult', icon: LayoutDashboard },
@@ -57,6 +59,7 @@ export function App() {
   const [bulkDefaultSubjectId, setBulkDefaultSubjectId] = useState<string | undefined>(
     undefined,
   );
+  const [examSimulatorOpen, setExamSimulatorOpen] = useState(false);
   const [lastReport, setLastReport] = useState<ReplanReport | null>(null);
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local');
@@ -204,6 +207,42 @@ export function App() {
       return { ...next, sessions };
     });
     showToast(`${newLessons.length} lecke importálva és ütemezve.`);
+  };
+
+  const handleExamRateLesson = (lessonId: string, rating: FeynmanRating) => {
+    const todayIso = toISODate(new Date());
+    updateState((prev) => ({
+      ...prev,
+      updatedAt: new Date().toISOString(),
+      lessons: prev.lessons.map((lesson) => {
+        if (lesson.id !== lessonId) return lesson;
+        if (rating === 'CONFUSED') {
+          return {
+            ...lesson,
+            status: 'NEEDS_REVIEW',
+            repetitionStage: Math.max(1, lesson.repetitionStage),
+            nextReviewDate: addDays(todayIso, 1),
+          };
+        }
+        if (rating === 'CLEAR') {
+          const nextStage = Math.min(3, lesson.repetitionStage + 1);
+          const intervalDays = REPETITION_INTERVALS[nextStage] ?? 7;
+          return {
+            ...lesson,
+            status: nextStage >= 3 ? 'MASTERED' : 'PROCESSED',
+            repetitionStage: nextStage,
+            nextReviewDate: addDays(todayIso, intervalDays),
+          };
+        }
+        return {
+          ...lesson,
+          status: 'PROCESSED',
+          repetitionStage: Math.max(1, lesson.repetitionStage),
+          nextReviewDate: addDays(todayIso, 1),
+        };
+      }),
+    }));
+    showToast('Vizsgaszimuláció eredménye mentve — ismétlés frissítve.');
   };
 
   const handleAddSubject = (subject: Subject) => {
@@ -396,6 +435,7 @@ export function App() {
                 setWizardDefaultSubjectId(undefined);
                 setWizardOpen(true);
               }}
+              onOpenExamSimulator={() => setExamSimulatorOpen(true)}
             />
           )}
 
@@ -490,6 +530,15 @@ export function App() {
           existingLessons={state.lessons}
           onClose={() => setBulkImportOpen(false)}
           onImport={handleBulkCreateLessons}
+        />
+      )}
+
+      {/* Exam Simulator (Tételhúzó) Modal */}
+      {examSimulatorOpen && (
+        <ExamSimulatorModal
+          state={state}
+          onClose={() => setExamSimulatorOpen(false)}
+          onRateLesson={handleExamRateLesson}
         />
       )}
 

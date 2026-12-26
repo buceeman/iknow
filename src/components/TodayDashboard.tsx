@@ -3,6 +3,7 @@ import {
   Brain,
   CheckCircle2,
   Clock,
+  Dices,
   FilePlus2,
   Headphones,
   Moon,
@@ -25,6 +26,7 @@ import {
   toISODate,
 } from '../lib/dateUtils';
 import { computePrepStudyBalance, computeSubjectReadiness } from '../lib/scheduler';
+import { CapacityChart } from './CapacityChart';
 
 interface TodayDashboardProps {
   state: AppState;
@@ -35,6 +37,7 @@ interface TodayDashboardProps {
   onSkipSession: (sessionId: string) => void;
   onCompleteLightSession: (sessionId: string) => void;
   onOpenWizard: () => void;
+  onOpenExamSimulator: () => void;
 }
 
 const SESSION_META: Record<
@@ -72,6 +75,7 @@ export function TodayDashboard({
   onSkipSession,
   onCompleteLightSession,
   onOpenWizard,
+  onOpenExamSimulator,
 }: TodayDashboardProps) {
   const today = toISODate(new Date());
   const pastCutoff = isPastSleepCutoff(state.scheduleProfile.sleepCutoffTime);
@@ -121,6 +125,15 @@ export function TodayDashboard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-exam-simulator"
+            onClick={onOpenExamSimulator}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2 text-sm font-semibold text-amber-900 transition hover:bg-amber-100 cursor-pointer"
+          >
+            <Dices className="h-4 w-4 text-amber-700" />
+            <span>Tételhúzó</span>
+          </button>
+
           <button
             id="btn-add-lesson-dash"
             onClick={onOpenWizard}
@@ -296,6 +309,9 @@ export function TodayDashboard({
           )}
         </div>
       </div>
+
+      {/* 14-day Load vs. Capacity Strip */}
+      <CapacityChart state={state} todayIso={today} />
 
       {/* Main content grid: Today's blocks + Upcoming peek */}
       <div className="grid gap-6 lg:grid-cols-3">
