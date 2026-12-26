@@ -581,6 +581,48 @@ export function TodayDashboard({
           </div>
         </div>
       </div>
+
+      {/* Daily Evening Reflection & Self-Reward Card (2. PPT, slides 11 & 14; 3. PPT, slides 9–11) */}
+      <section
+        className={`rounded-2xl border p-5 ${
+          pastCutoff || (todaySessions.length > 0 && completedToday === todaySessions.length)
+            ? 'border-emerald-200 bg-emerald-50/40'
+            : 'border-stone-200 bg-white'
+        }`}
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-teal-800">
+              {pastCutoff
+                ? 'Esti zárás és visszatekintés'
+                : 'Napi értékelés és önjutalmazás'}
+            </p>
+            <h2 className="text-base font-bold text-stone-900">
+              {completedToday === 0
+                ? 'Még egy kis lépés is számít ma — kezdd a legnehezebbel!'
+                : completedToday === todaySessions.length && todaySessions.length > 0
+                  ? 'Szuper nap! Minden mai blokk pipa — ideje a megérdemelt pihenésnek és önjutalmazásnak.'
+                  : `Ma már ${completedToday} blokkot elvégeztél — jó úton haladsz!`}
+            </h2>
+            <p className="text-xs text-stone-600">
+              {skippedToday > 0
+                ? `${skippedToday} kimaradt blokk átcsúszik — a pozitív hozzáállás lényege az újratervezés, nem a bűntudat.`
+                : 'Este nézd át röviden a holnapi napot, és adj magadnak egy apró jutalmat a mai fókuszért (séta, kedvenc tea, szabadidő).'}
+            </p>
+          </div>
+
+          {skippedToday > 0 && (
+            <button
+              type="button"
+              onClick={onReplan}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-teal-800 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Átcsúszók újratervezése
+            </button>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

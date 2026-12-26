@@ -322,15 +322,21 @@ export function App() {
     showToast('Vizsgaszimuláció eredménye mentve — ismétlés frissítve.');
   };
 
-  const handleSaveFeynmanNotes = useCallback((lessonId: string, notes: string) => {
-    updateState((prev) => ({
-      ...prev,
-      updatedAt: new Date().toISOString(),
-      lessons: prev.lessons.map((l) =>
-        l.id === lessonId ? { ...l, feynmanNotes: notes } : l,
-      ),
-    }));
-  }, [updateState]);
+  const handleUpdateLessonNotes = useCallback(
+    (
+      lessonId: string,
+      patch: { feynmanNotes?: string; cornellCues?: string; cornellSummary?: string },
+    ) => {
+      updateState((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        lessons: prev.lessons.map((l) =>
+          l.id === lessonId ? { ...l, ...patch } : l,
+        ),
+      }));
+    },
+    [updateState],
+  );
 
   const handleAddSubject = (subject: Subject) => {
     updateState((prev) => ({
@@ -647,7 +653,7 @@ export function App() {
                 setView('dashboard');
               }}
               onSelectSession={(s) => setActiveSessionId(s.id)}
-              onSaveFeynmanNotes={handleSaveFeynmanNotes}
+              onUpdateLessonNotes={handleUpdateLessonNotes}
               onCompleteWithGate={handleCompleteWithGate}
             />
           )}

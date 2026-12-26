@@ -91,18 +91,49 @@ export function LessonHistoryModal({
             )}
           </div>
 
-          {/* Saved Feynman Notes */}
-          <div>
-            <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-stone-500">
-              Mentett Feynman-lap jegyzetek
+          {/* Saved Cornell + Feynman Notes */}
+          <div className="space-y-2.5">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500">
+              Mentett Cornell + Feynman-lap jegyzetek
             </h4>
-            {lesson.feynmanNotes?.trim() ? (
-              <p className="whitespace-pre-wrap rounded-xl border border-stone-200 bg-stone-50/60 px-3.5 py-2.5 text-xs leading-relaxed text-stone-700">
-                {lesson.feynmanNotes}
-              </p>
+            {lesson.cornellCues?.trim() ||
+            lesson.feynmanNotes?.trim() ||
+            lesson.cornellSummary?.trim() ? (
+              <div className="space-y-2">
+                {lesson.cornellCues?.trim() && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/40 px-3.5 py-2.5">
+                    <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                      Kulcsszavak / Kérdések
+                    </p>
+                    <p className="whitespace-pre-wrap text-xs leading-relaxed text-stone-700">
+                      {lesson.cornellCues}
+                    </p>
+                  </div>
+                )}
+                {lesson.feynmanNotes?.trim() && (
+                  <div className="rounded-xl border border-stone-200 bg-stone-50/60 px-3.5 py-2.5">
+                    <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                      Felidézés fejből / Fő jegyzet
+                    </p>
+                    <p className="whitespace-pre-wrap text-xs leading-relaxed text-stone-700">
+                      {lesson.feynmanNotes}
+                    </p>
+                  </div>
+                )}
+                {lesson.cornellSummary?.trim() && (
+                  <div className="rounded-xl border border-teal-200 bg-teal-50/40 px-3.5 py-2.5">
+                    <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-teal-800">
+                      Összefoglalás
+                    </p>
+                    <p className="whitespace-pre-wrap text-xs leading-relaxed text-stone-700">
+                      {lesson.cornellSummary}
+                    </p>
+                  </div>
+                )}
+              </div>
             ) : (
               <p className="text-xs text-stone-400">
-                Még nincs mentett jegyzet a Fókusz Mód Feynman-lapjáról.
+                Még nincs mentett jegyzet a Fókusz Mód Cornell + Feynman-lapjáról.
               </p>
             )}
           </div>

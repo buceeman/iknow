@@ -56,6 +56,8 @@ export interface Lesson {
   repetitionStage: number; // 0 = new, 1 = +1d, 2 = +3d, 3 = +7d
   nextReviewDate: string | null; // YYYY-MM-DD | null
   feynmanNotes?: string;
+  cornellCues?: string;
+  cornellSummary?: string;
   reviewHistory?: ReviewHistoryEntry[];
 }
 

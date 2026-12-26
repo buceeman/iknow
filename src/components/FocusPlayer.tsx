@@ -40,7 +40,10 @@ interface FocusPlayerProps {
     sessionId: string,
     payload: { recallScore: number | null; feynmanRating: FeynmanRating | null },
   ) => void;
-  onSaveFeynmanNotes: (lessonId: string, notes: string) => void;
+  onUpdateLessonNotes: (
+    lessonId: string,
+    patch: { feynmanNotes?: string; cornellCues?: string; cornellSummary?: string },
+  ) => void;
   onSelectSession: (session: StudySession) => void;
 }
 
@@ -155,7 +158,7 @@ export function FocusPlayer({
   todayIso,
   onExit,
   onCompleteWithGate,
-  onSaveFeynmanNotes,
+  onUpdateLessonNotes,
   onSelectSession,
 }: FocusPlayerProps) {
   const focusMinutes = state.scheduleProfile.pomodoroConfig.focusMinutes;
@@ -648,34 +651,107 @@ export function FocusPlayer({
                 {currentPhase.prompt}
               </p>
             </div>
+
+            <p className="text-center text-[11px] text-stone-500">
+              Csendes környezet • Telefon néma • Szöveges zene nélkül • Jó megvilágítás (500–800 lux / természetes fény)
+            </p>
+          </div>
+        )}
+
+        {/* Break Recovery Guide (2. PPT, slide 8 & 3. PPT, slide 13) */}
+        {mode === 'BREAK' && (
+          <div className="mt-8 border-t border-stone-100 pt-6">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 text-center">
+              <p className="text-xs font-extrabold uppercase tracking-wide text-emerald-800">
+                {isMandatoryLongBreak
+                  ? `Hosszú rekreációs szünet (${longBreak} perc)`
+                  : `Rövid frissítő szünet (${shortBreak} perc)`}
+              </p>
+              <p className="mt-1.5 text-sm font-medium leading-relaxed text-emerald-950">
+                {isMandatoryLongBreak
+                  ? 'Állj fel az asztaltól, sétálj egy kicsit vagy végezz rövid tornát, egyél könnyű falatot, igyál vizet és pihentesd a szemed!'
+                  : 'Állj fel, nyújtózz meg, igyál egy pohár vizet, és nézz 20 másodpercig a távolba (szemtorna). Ne pörgess közösségi médiát!'}
+              </p>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Built-in Feynman Blank-Page Recall Sheet */}
+      {/* Built-in Cornell-layout Feynman Recall Sheet (1. PPT, slides 42–45) */}
       {lesson && (
-        <div className="rounded-2xl border border-stone-200 bg-white p-5">
-          <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="rounded-2xl border border-stone-200 bg-white p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-xs font-bold tracking-wider text-stone-600 uppercase">
-                Feynman-lap (üres lapos felidézés)
+                Cornell + Feynman-lap (aktív felidézés)
               </h2>
               <p className="text-[11px] text-stone-500">
-                Írd le fejből a kulcsfogalmakat és összefüggéseket — automatikusan mentve a leckéhez.
+                Balra kulcskérdések, jobbra felidézés fejből, alul 3–5 mondatos összefoglaló — automatikusan mentve.
               </p>
             </div>
             <span className="text-[11px] font-mono text-stone-400">
-              {(lesson.feynmanNotes ?? '').length} kar.
+              {((lesson.cornellCues ?? '') + (lesson.feynmanNotes ?? '') + (lesson.cornellSummary ?? '')).length} kar.
             </span>
           </div>
-          <textarea
-            id="feynman-scratchpad"
-            rows={4}
-            value={lesson.feynmanNotes ?? ''}
-            onChange={(e) => onSaveFeynmanNotes(lesson.id, e.target.value)}
-            placeholder="Mire emlékszel fejből ebből az előadásból? Fogalmak, ábrák, 3 fő tézis…"
-            className="w-full resize-y rounded-xl border border-stone-200 bg-stone-50/50 px-3.5 py-2.5 text-sm leading-relaxed text-stone-900 placeholder:text-stone-400 focus:border-teal-600 focus:bg-white focus:outline-none"
-          />
+
+          <div className="grid gap-3 md:grid-cols-12">
+            <div className="md:col-span-4 space-y-1">
+              <label
+                htmlFor="cornell-cues"
+                className="block text-[11px] font-bold uppercase tracking-wider text-stone-500"
+              >
+                Kulcsszavak / Kérdések
+              </label>
+              <textarea
+                id="cornell-cues"
+                rows={5}
+                value={lesson.cornellCues ?? ''}
+                onChange={(e) =>
+                  onUpdateLessonNotes(lesson.id, { cornellCues: e.target.value })
+                }
+                placeholder={'pl.\n• Mi a különbség?\n• Miért fontos?\n• 3 fő típus?'}
+                className="w-full resize-y rounded-xl border border-stone-200 bg-amber-50/40 px-3 py-2 text-xs leading-relaxed text-stone-900 placeholder:text-stone-400 focus:border-teal-600 focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div className="md:col-span-8 space-y-1">
+              <label
+                htmlFor="feynman-scratchpad"
+                className="block text-[11px] font-bold uppercase tracking-wider text-stone-500"
+              >
+                Felidézés fejből / Fő jegyzet
+              </label>
+              <textarea
+                id="feynman-scratchpad"
+                rows={5}
+                value={lesson.feynmanNotes ?? ''}
+                onChange={(e) =>
+                  onUpdateLessonNotes(lesson.id, { feynmanNotes: e.target.value })
+                }
+                placeholder="Mire emlékszel fejből ebből az előadásból? Fogalmak, ábrák, életközeli példák…"
+                className="w-full resize-y rounded-xl border border-stone-200 bg-stone-50/50 px-3.5 py-2 text-sm leading-relaxed text-stone-900 placeholder:text-stone-400 focus:border-teal-600 focus:bg-white focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1 border-t border-stone-100 pt-3">
+            <label
+              htmlFor="cornell-summary"
+              className="block text-[11px] font-bold uppercase tracking-wider text-stone-500"
+            >
+              Összefoglalás (3–5 mondat saját szavakkal)
+            </label>
+            <textarea
+              id="cornell-summary"
+              rows={2}
+              value={lesson.cornellSummary ?? ''}
+              onChange={(e) =>
+                onUpdateLessonNotes(lesson.id, { cornellSummary: e.target.value })
+              }
+              placeholder="Ha egy 12 évesnek kellene elmagyaráznod 3 mondatban, mi lenne a lényeg?"
+              className="w-full resize-y rounded-xl border border-stone-200 bg-teal-50/30 px-3.5 py-2 text-sm leading-relaxed text-stone-900 placeholder:text-stone-400 focus:border-teal-600 focus:bg-white focus:outline-none"
+            />
+          </div>
         </div>
       )}
 
